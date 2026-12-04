@@ -28,7 +28,8 @@
 ```text
 ./
 ├── AGENTS.md                        # Este documento (reglas y arquitectura)
-├── README.md                        # Guía de DevContainer, AWS IAM, SAM y Cloudflare
+├── README.md                        # Portada, inicio rápido e índice de documentación
+├── docs/                            # Guías paso a paso (arquitectura, local, AWS, Cloudflare, CI/CD)
 ├── justfile                         # Comandos frecuentes (dev, validate, deploy, hooks)
 ├── .agents/skills/                  # Skills del agente (repo-quality-security, ui-ux-pro-max)
 ├── .devcontainer/                   # Entorno Docker reproducible (Rust, cargo-lambda, Node 22, AWS/SAM CLI, Wrangler, just)

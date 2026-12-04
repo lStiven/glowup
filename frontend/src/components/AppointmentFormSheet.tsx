@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Clock, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { DURATION_OPTIONS, QUICK_TIME_SLOTS, QUICK_WORK_CHIPS } from '../constants/services';
 import { Appointment, AppointmentInput, Client } from '../types';
 import {
@@ -54,6 +55,7 @@ export function AppointmentFormSheet({
   const [clientPhone, setClientPhone] = useState('');
   const [date, setDate] = useState(defaultDate);
   const [time, setTime] = useState('10:00');
+  const [timeExpanded, setTimeExpanded] = useState<boolean>(false);
   const [customTimeOpen, setCustomTimeOpen] = useState(false);
   const [workText, setWorkText] = useState('');
   const [duration, setDuration] = useState('1 h');
@@ -87,6 +89,7 @@ export function AppointmentFormSheet({
     setSaving(false);
     setPendingConflict(null);
     setDurationTouched(false);
+    setTimeExpanded(false);
 
     if (editingAppointment) {
       setClientName(editingAppointment.clientName);
@@ -179,7 +182,14 @@ export function AppointmentFormSheet({
           setCustomTimeOpen(!QUICK_TIME_SLOTS.some((s) => s.value === nextAvailable));
         }
       }
+      setTimeExpanded(true);
     }
+  };
+
+  const handleSelectTime = (nextTime: string) => {
+    setTime(nextTime);
+    setError(null);
+    setTimeExpanded(false);
   };
 
   const handleToggleChip = (chip: string) => {
@@ -371,97 +381,188 @@ export function AppointmentFormSheet({
                 value={date}
                 appointments={existingAppointments}
                 excludeAppointmentId={editingAppointment?.id}
+                defaultExpanded={!editingAppointment}
                 onChange={handleDateChange}
               />
             </div>
 
-            {/* 3. Hora (Después se escoge la hora para ese día) */}
-            <div className="space-y-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <label className="text-[15px] font-semibold block">
-                    ¿A qué hora? <span style={{ color: 'var(--accent)' }}>*</span>
-                  </label>
-                  <p className="text-[13px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                    Para el {formatLongDateES(date)}
-                    {activeDayAppointmentsCount > 0 &&
-                      ` · ${activeDayAppointmentsCount} ${
-                        activeDayAppointmentsCount === 1 ? 'cita agendada' : 'citas agendadas'
-                      }`}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCustomTimeOpen((prev) => !prev)}
-                  className="min-h-[48px] px-3 rounded-[12px] text-[14px] font-bold cursor-pointer shrink-0 transition-colors"
-                  style={{
-                    color: 'var(--accent)',
-                    backgroundColor: 'var(--accent-soft)',
-                  }}
-                >
-                  {customTimeOpen ? 'Franjas rápidas' : 'Otra hora'}
-                </button>
-              </div>
+            {/* 3. Hora (Después se escoge la hora y se minimiza al elegir) */}
+            <div className="space-y-3">
+              <label className="text-[15px] font-semibold block">
+                ¿A qué hora? <span style={{ color: 'var(--accent)' }}>*</span>
+              </label>
 
-              {customTimeOpen ? (
-                <input
-                  type="time"
-                  aria-label="Hora exacta"
-                  value={time}
-                  onChange={(e) => setTime(e.target.value)}
-                  className="g-input w-full rounded-[14px] px-4 tabular-nums"
-                />
-              ) : (
-                <>
-                  <div className="grid grid-cols-3 gap-2">
-                    {QUICK_TIME_SLOTS.map((slot) => {
-                      const isSelected = time === slot.value;
-                      const isOccupied = conflictingSlots.has(slot.value);
-                      return (
+              {/* Always-visible compact time summary toggle */}
+              <button
+                type="button"
+                aria-expanded={timeExpanded}
+                onClick={() => setTimeExpanded((prev) => !prev)}
+                className="w-full min-h-[56px] px-3.5 py-2.5 rounded-[16px] border flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: timeExpanded ? 'var(--accent)' : 'var(--border-subtle)',
+                  boxShadow: 'var(--card-shadow)',
+                }}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: 'var(--accent-soft)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    <Clock className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div
+                      className="text-[16px] font-bold leading-tight tabular-nums truncate"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      {formatTime12h(time)}
+                    </div>
+                    <div
+                      className="text-[13px] mt-0.5 truncate"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      Para el {formatLongDateES(date)}
+                      {activeDayAppointmentsCount > 0 &&
+                        ` · ${activeDayAppointmentsCount} ${
+                          activeDayAppointmentsCount === 1 ? 'cita' : 'citas'
+                        }`}
+                    </div>
+                  </div>
+                </div>
+
+                <span
+                  className="inline-flex items-center gap-1 text-[13px] font-bold shrink-0"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  <span>{timeExpanded ? 'Ocultar' : 'Cambiar'}</span>
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform duration-200 ${
+                      timeExpanded ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {/* Collapsible time selector card */}
+              <AnimatePresence initial={false}>
+                {timeExpanded && (
+                  <motion.div
+                    key="time-panel"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.2, ease: 'easeOut' }}
+                    className="overflow-hidden"
+                  >
+                    <div
+                      className="rounded-[20px] p-3.5 border space-y-3"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-subtle)',
+                        boxShadow: 'var(--card-shadow)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="text-[14px] font-semibold"
+                          style={{ color: 'var(--text-secondary)' }}
+                        >
+                          {customTimeOpen ? 'Hora exacta' : 'Elige una hora'}
+                        </span>
                         <button
-                          key={slot.value}
                           type="button"
-                          onClick={() => setTime(slot.value)}
-                          className="min-h-[48px] rounded-[12px] px-2 text-[14px] font-semibold cursor-pointer tabular-nums flex items-center justify-center gap-1.5 transition-colors"
+                          onClick={() => setCustomTimeOpen((prev) => !prev)}
+                          className="min-h-[48px] px-3 rounded-[12px] text-[14px] font-bold cursor-pointer shrink-0 transition-colors"
                           style={{
-                            backgroundColor: isSelected ? 'var(--accent)' : 'var(--bg-subtle)',
-                            color: isSelected
-                              ? 'var(--accent-on)'
-                              : isOccupied
-                                ? 'var(--text-muted)'
-                                : 'var(--text-primary)',
+                            color: 'var(--accent)',
+                            backgroundColor: 'var(--accent-soft)',
                           }}
                         >
-                          <span>{slot.label}</span>
-                          {isOccupied && (
-                            <span
-                              aria-label="Horario ocupado o cercano"
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{
-                                backgroundColor: isSelected
-                                  ? 'var(--accent-on)'
-                                  : 'var(--warning-text)',
-                              }}
-                            />
-                          )}
+                          {customTimeOpen ? 'Franjas rápidas' : 'Otra hora'}
                         </button>
-                      );
-                    })}
-                  </div>
-                  {conflictingSlots.size > 0 && (
-                    <div
-                      className="flex items-center gap-1.5 text-[12px] px-1"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full inline-block shrink-0"
-                        style={{ backgroundColor: 'var(--warning-text)' }}
-                      />
-                      <span>Con cita o a menos de 1 h de otra cita</span>
+                      </div>
+
+                      {customTimeOpen ? (
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="time"
+                            aria-label="Hora exacta"
+                            value={time}
+                            onChange={(e) => {
+                              setTime(e.target.value);
+                              setError(null);
+                            }}
+                            className="g-input flex-1 rounded-[14px] px-4 tabular-nums"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setTimeExpanded(false)}
+                            className="g-btn-primary px-4 rounded-[14px] text-[15px] cursor-pointer shrink-0"
+                          >
+                            Listo
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-3 gap-2">
+                            {QUICK_TIME_SLOTS.map((slot) => {
+                              const isSelected = time === slot.value;
+                              const isOccupied = conflictingSlots.has(slot.value);
+                              return (
+                                <button
+                                  key={slot.value}
+                                  type="button"
+                                  onClick={() => handleSelectTime(slot.value)}
+                                  className="min-h-[48px] rounded-[12px] px-2 text-[14px] font-semibold cursor-pointer tabular-nums flex items-center justify-center gap-1.5 transition-colors"
+                                  style={{
+                                    backgroundColor: isSelected
+                                      ? 'var(--accent)'
+                                      : 'var(--bg-subtle)',
+                                    color: isSelected
+                                      ? 'var(--accent-on)'
+                                      : isOccupied
+                                        ? 'var(--text-muted)'
+                                        : 'var(--text-primary)',
+                                  }}
+                                >
+                                  <span>{slot.label}</span>
+                                  {isOccupied && (
+                                    <span
+                                      aria-label="Horario ocupado o cercano"
+                                      className="w-2 h-2 rounded-full shrink-0"
+                                      style={{
+                                        backgroundColor: isSelected
+                                          ? 'var(--accent-on)'
+                                          : 'var(--warning-text)',
+                                      }}
+                                    />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {conflictingSlots.size > 0 && (
+                            <div
+                              className="flex items-center gap-1.5 text-[12px] px-1"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              <span
+                                className="w-2 h-2 rounded-full inline-block shrink-0"
+                                style={{ backgroundColor: 'var(--warning-text)' }}
+                              />
+                              <span>Con cita o a menos de 1 h de otra cita</span>
+                            </div>
+                          )}
+                        </>
+                      )}
                     </div>
-                  )}
-                </>
-              )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             {/* 4. Tipo de trabajo (opcional) */}

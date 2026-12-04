@@ -1,0 +1,92 @@
+name: Deploy · Backend (AWS SAM + Lambda ARM64)
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy-backend.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-backend:
+    name: Test, Build ARM64 y Deploy en AWS SAM
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar secretos y antipatrones
+        working-directory: .
+        run: bash scripts/validate-repo.sh --security
+
+      - name: Verificar credenciales y secretos requeridos
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          TOKEN_SECRET: ${{ secrets.TOKEN_SECRET }}
+        run: |
+          if [ -z "${AWS_ACCESS_KEY_ID:-}" ] || [ -z "${AWS_SECRET_ACCESS_KEY:-}" ] || [ -z "${TOKEN_SECRET:-}" ]; then
+            echo "Faltan secretos AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY o TOKEN_SECRET en GitHub Actions." >&2
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: aarch64-unknown-linux-gnu
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+
+      - name: Calidad y pruebas Rust
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: Instalar Zig (linker cross-compile ARM64)
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.0
+
+      - name: Instalar cargo-lambda
+        uses: taiki-e/install-action@cargo-lambda
+
+      - name: Instalar AWS SAM CLI
+        uses: aws-actions/setup-sam@v2
+
+      - name: Configurar credenciales de AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Compilar paquete SAM (Lambda ARM64)
+        run: sam build
+
+      - name: Desplegar stack en AWS
+        env:
+          STACK_NAME: ${{ vars.SAM_STACK_NAME || 'mi-agenda-salon' }}
+          TOKEN_SECRET: ${{ secrets.TOKEN_SECRET }}
+          ALLOWED_ORIGIN: ${{ vars.ALLOWED_ORIGIN || '*' }}
+        run: |
+          sam deploy \
+            --stack-name "$STACK_NAME" \
+            --resolve-s3 \
+            --capabilities CAPABILITY_IAM \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset \
+            --parameter-overrides "TokenSecret=$TOKEN_SECRET" "AllowedOrigin=$ALLOWED_ORIGIN"
