@@ -2,18 +2,18 @@
 
 ## 1. Contexto del Producto y Restricciones Clave
 
-**Mi Agenda** es una aplicación web instalable (PWA) responsive para móvil (iPhone/Android) y escritorio, creada para que estilistas gestionen sus citas y clientas sin fricción, con cuentas privadas independientes y reemplazo total de las notas sueltas del teléfono.
+**Mi Agenda** es una aplicación web instalable (PWA) responsive para móvil (iPhone/Android) y escritorio, creada para que estilistas gestionen sus citas y clientes sin fricción, con cuentas privadas independientes y reemplazo total de las notas sueltas del teléfono.
 
 ### Principios de Producto (No Negociables)
 - **Simplicidad radical**: cero configuraciones complejas, cero menús ocultos. Toda acción frecuente debe resolverse en 1 o 2 toques.
-- **Aislamiento multi-usuario**: cada persona crea su cuenta (`usuario` + PIN de 4 a 6 dígitos) con sesión de 365 días y **nunca** puede ver ni modificar citas o clientas de otro usuario.
+- **Aislamiento multi-usuario**: cada persona crea su cuenta (`usuario` + PIN de 4 a 6 dígitos) con sesión de 365 días y **nunca** puede ver ni modificar citas o clientes de otro usuario.
 - **Sin solapamientos**: debe existir al menos **1 hora (60 min)** de separación entre citas activas del mismo usuario en la misma fecha, validado de forma interactiva en frontend y estricta en backend.
 - **Accesibilidad en móvil (iOS Safari) y escritorio**:
   - Todo `<input>`, `<textarea>` y `<select>` debe usar al menos `17px` (`text-[17px]`) para evitar el auto-zoom de Safari al enfocar.
   - Todo botón o elemento interactivo debe tener un área táctil mínima de `48px` (`min-h-[48px]`).
   - Diseño responsive: barra inferior táctil en `< lg` y navegación superior + vistas en columnas en escritorio (`lg+`).
   - Horarios mostrados siempre en formato 12h AM/PM en español (`10:00 a. m.`, `2:30 p. m.`), manteniendo `HH:MM` (24h) solo internamente.
-  - Acciones destructivas (eliminar cita o clienta) siempre requieren confirmación explícita en 2 pasos en pantalla.
+  - Acciones destructivas (eliminar cita o cliente) siempre requieren confirmación explícita en 2 pasos en pantalla.
   - Mensajes de UI y errores al usuario en **español claro y cálido**.
 - **Identidad visual**: Paleta **Perla (`#FAF8FC`), Lavanda Suave (`#F2EBFA`) y Ciruela (`#5B3272`)** con tipografías `Playfair Display` (títulos) y `Plus Jakarta Sans` (UI/números tabulares).
 - **Costo mínimo (`~$0/mes`)**:
@@ -38,12 +38,15 @@
 ├── backend/
 │   ├── Cargo.toml                   # Crate `mi-agenda-backend` (binario `bootstrap`)
 │   ├── template.yaml                # Infraestructura AWS SAM (DynamoDB + HTTP API + Lambda)
-│   └── src/
-│       ├── main.rs                  # Bootstrap del runtime Lambda e inyección de dependencias
-│       ├── models.rs                # Entidades de dominio, DTOs, validaciones, solapamientos y AppError
-│       ├── auth.rs                  # Hash PBKDF2-HMAC-SHA256 de PIN con salt y tokens HMAC-SHA256 (365 días)
-│       ├── repo.rs                  # Trait `SalonRepository` + `DynamoSalonRepository` (Single-Table multi-tenant)
-│       └── handler.rs               # Enrutamiento HTTP, CORS, auth y tests unitarios/aislamiento
+│   ├── src/
+│   │   ├── lib.rs                   # Exporta los módulos del crate para binario y tests de integración
+│   │   ├── main.rs                  # Bootstrap del runtime Lambda e inyección de dependencias
+│   │   ├── models.rs                # Entidades de dominio, DTOs, validaciones, solapamientos y AppError
+│   │   ├── auth.rs                  # Hash PBKDF2-HMAC-SHA256 de PIN con salt y tokens HMAC-SHA256 (365 días)
+│   │   ├── services.rs              # Lógica de negocio (`SalonService`: solapamientos, upsert/dedup de clientes)
+│   │   ├── repo.rs                  # Trait `SalonRepository` (CRUD puro) + `DynamoSalonRepository` (Single-Table)
+│   │   └── handler.rs               # Enrutamiento HTTP, CORS, auth y mapeo de errores
+│   └── tests/                       # Tests de integración por dominio (`common/`, `auth.rs`, `appointments.rs`, `isolation.rs`)
 └── frontend/
     ├── public/                      # `manifest.webmanifest`, `_redirects` (SPA), íconos PWA
     └── src/
@@ -69,18 +72,17 @@ El proyecto debe poder crecer (ej. precios y caja diaria, duración de citas, se
 
 ### A. Backend Rust (Arquitectura Hexagonal / Ports & Adapters)
 - **Separación estricta de responsabilidades**:
-  1. `handler` (Transporte HTTP): parsea request, verifica auth, delega y mapea `AppError` a HTTP status + JSON. **Nunca** construye `AttributeValue` ni queries de DynamoDB.
-  2. `models` (Dominio y Validación): define structs, invariantes, normalizaciones y errores de negocio.
-  3. `repo` (Puerto `SalonRepository` + Adaptador `DynamoSalonRepository`): única capa que conoce DynamoDB.
-- **Cuándo introducir una capa `services/`**:
-  - Hoy el CRUD es directo (`handler -> repo`). En cuanto una operación coordine múltiples reglas de negocio, múltiples entidades o integraciones externas (ej. cálculo de ingresos, detección de traslapes horarios, notificaciones programadas), extraer un módulo `src/services/<dominio>.rs` que reciba `&dyn SalonRepository` o genérico `R: SalonRepository`.
-- **Cuándo dividir `handler.rs`**:
-  - Si `handler.rs` supera ~350–400 líneas de lógica de rutas (sin contar `#[cfg(test)]`), dividir en `src/routes/appointments.rs`, `src/routes/clients.rs`, etc.
+  1. `handler` (Transporte HTTP): parsea request, verifica auth, delega a `SalonService` y mapea `AppError` a HTTP status + JSON. **Nunca** construye `AttributeValue` ni queries de DynamoDB.
+  2. `services` (`SalonService<R: SalonRepository>`): coordina las reglas de negocio (solapamientos horarios, deduplicación/upsert de clientes, ordenamiento) sin acoplarse a DynamoDB.
+  3. `models` (Dominio y Validación): define structs, invariantes, normalizaciones y errores de negocio.
+  4. `repo` (Puerto `SalonRepository` + Adaptador `DynamoSalonRepository`): almacenamiento CRUD puro; única capa que conoce DynamoDB.
+- **Cuándo dividir `services.rs` o `handler.rs`**:
+  - Si `services.rs` o `handler.rs` supera ~350–400 líneas, dividir por dominio en `src/services/<dominio>.rs` y `src/routes/<dominio>.rs`.
 - **DynamoDB Single-Table (`SalonCitasTable`, multi-tenant)**:
   - Claves actuales:
     - Usuarios: `PK = "USER"`, `SK = "USERNAME#<username_normalizado>"` (escritura atómica con `attribute_not_exists(PK)`).
     - Citas: `PK = "USER#<user_id>#APPT"`, `SK = "ID#<id>"`, `GSI1PK = "USER#<user_id>#APPT"`, `GSI1SK = "DATE#<YYYY-MM-DD>#TIME#<HH:MM>#ID#<id>"`.
-    - Clientas: `PK = "USER#<user_id>#CLIENT"`, `SK = "ID#<id>"`.
+    - Clientes: `PK = "USER#<user_id>#CLIENT"`, `SK = "ID#<id>"`.
   - **Regla de crecimiento**: nunca usar `Scan`. Toda nueva entidad por usuario debe prefijar `PK` con `USER#<user_id>#...` y documentar sus *Access Patterns* reutilizando `GSI1` antes de agregar otro GSI (cada GSI duplica escrituras/almacenamiento).
 
 ### B. Frontend React + TypeScript
@@ -103,7 +105,7 @@ El proyecto debe poder crecer (ej. precios y caja diaria, duración de citas, se
 - **Validación en la frontera**: validar fechas (`YYYY-MM-DD`), horas (`HH:MM`), strings vacíos (`.trim()`) y límites antes de tocar el repositorio.
 - **Seguridad**:
   - Comparar secretos/PINs siempre en tiempo constante (`subtle::ConstantTimeEq`).
-  - Nunca registrar en `tracing` tokens, PINs, secretos ni datos personales completos de clientas.
+  - Nunca registrar en `tracing` tokens, PINs, secretos ni datos personales completos de clientes.
 - **Calidad automática**: el código debe compilar limpio con `cargo fmt --check` y `cargo clippy --all-targets -- -D warnings`.
 
 ### Frontend (React + TypeScript)

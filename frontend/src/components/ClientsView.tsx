@@ -1,261 +1,363 @@
-import React, { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { CalendarPlus, MessageCircle, Phone, Plus, Search, Trash2, UserRound, X } from 'lucide-react';
-import { Client, ClientInput } from '../types';
-import { formatShortDateES } from '../utils/dates';
+import { FormEvent, useMemo, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  MessageCircle,
+  Phone,
+  Plus,
+  Search,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { Appointment, Client, ClientInput } from '../types';
+import { formatLongDateES, formatShortDateES, formatTime12h } from '../utils/dates';
 import { buildTelUrl, buildWhatsAppDirectUrl } from '../utils/whatsapp';
 
 interface ClientsViewProps {
   clients: Client[];
-  onBookForClient: (client: Client) => void;
+  appointments: Appointment[];
   onCreateClient: (input: ClientInput) => Promise<void>;
   onDeleteClient: (id: string) => Promise<void>;
+  onBookForClient: (client: Client) => void;
+}
+
+function normalize(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
 }
 
 export function ClientsView({
   clients,
-  onBookForClient,
+  appointments,
   onCreateClient,
   onDeleteClient,
+  onBookForClient,
 }: ClientsViewProps) {
   const [query, setQuery] = useState('');
-  const [showAdd, setShowAdd] = useState(false);
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [notes, setNotes] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newNotes, setNewNotes] = useState('');
   const [saving, setSaving] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return clients;
-    return clients.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.phone.includes(q) ||
-        c.notes.toLowerCase().includes(q)
-    );
+    const q = normalize(query);
+    const digits = query.replace(/\D/g, '');
+    return [...clients]
+      .filter((c) => {
+        if (!q) return true;
+        if (normalize(c.name).includes(q)) return true;
+        if (digits && c.phone.replace(/\D/g, '').includes(digits)) return true;
+        return false;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }, [clients, query]);
 
-  const handleAddSubmit = async (e: React.FormEvent) => {
+  const selectedClient = useMemo(
+    () => clients.find((c) => c.id === selectedClientId) ?? null,
+    [clients, selectedClientId]
+  );
+
+  const clientHistory = useMemo(() => {
+    if (!selectedClient) return [];
+    const normSel = normalize(selectedClient.name);
+    return appointments
+      .filter(
+        (a) =>
+          a.status !== 'cancelled' &&
+          (a.clientId === selectedClient.id || normalize(a.clientName) === normSel)
+      )
+      .sort((a, b) => `${b.date}T${b.time}`.localeCompare(`${a.date}T${a.time}`));
+  }, [appointments, selectedClient]);
+
+  const handleAddSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || saving) return;
+    if (!newName.trim()) return;
     setSaving(true);
     try {
       await onCreateClient({
-        name: name.trim(),
-        phone: phone.trim(),
-        notes: notes.trim(),
+        name: newName.trim(),
+        phone: newPhone.trim(),
+        notes: newNotes.trim(),
       });
-      setName('');
-      setPhone('');
-      setNotes('');
-      setShowAdd(false);
+      setNewName('');
+      setNewPhone('');
+      setNewNotes('');
+      setAddOpen(false);
     } finally {
       setSaving(false);
     }
   };
 
-  return (
-    <div className="space-y-4">
-      {/* Header + search */}
-      <div className="bg-white rounded-[24px] border border-[#EAE1F5] p-4 shadow-pearl space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-2xl font-semibold text-[#24172D]">
-              Mis Clientas
-            </h2>
-            <p className="text-[14px] text-[#665574]">
-              Se guardan solas al agendar una cita
-            </p>
+  if (selectedClient) {
+    const waUrl = buildWhatsAppDirectUrl(selectedClient.phone, selectedClient.name);
+    const telUrl = buildTelUrl(selectedClient.phone);
+
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedClientId(null);
+            setConfirmDelete(false);
+          }}
+          className="min-h-[48px] inline-flex items-center gap-1.5 text-[15px] font-bold cursor-pointer"
+          style={{ color: 'var(--accent)' }}
+        >
+          <ChevronLeft className="w-5 h-5" />
+          <span>Volver a Clientes</span>
+        </button>
+
+        <div className="g-card rounded-[20px] p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-[22px] font-bold leading-tight break-words">
+                {selectedClient.name}
+              </h2>
+              <div className="text-[15px] mt-1 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                {selectedClient.phone ? (
+                  telUrl ? (
+                    <a
+                      href={telUrl}
+                      className="inline-flex items-center gap-1.5 underline"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      <Phone className="w-4 h-4" />
+                      <span>{selectedClient.phone}</span>
+                    </a>
+                  ) : (
+                    selectedClient.phone
+                  )
+                ) : (
+                  'Sin teléfono guardado'
+                )}
+              </div>
+            </div>
+
+            {waUrl && (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Escribir por WhatsApp a ${selectedClient.name}`}
+                className="w-12 h-12 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+                style={{ backgroundColor: 'var(--wa-bg)', color: 'var(--wa-text)' }}
+              >
+                <MessageCircle className="w-5 h-5" />
+              </a>
+            )}
           </div>
-          <motion.button
+
+          {selectedClient.notes && (
+            <div
+              className="rounded-[14px] p-3.5 text-[15px]"
+              style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+            >
+              <strong style={{ color: 'var(--text-primary)' }}>Notas:</strong>{' '}
+              {selectedClient.notes}
+            </div>
+          )}
+
+          <button
             type="button"
-            whileTap={{ scale: 0.94 }}
-            onClick={() => setShowAdd((v) => !v)}
-            className="min-h-[44px] px-4 rounded-2xl bg-[#F2EBFA] border border-[#DFD2F2] text-[#5B3272] font-bold text-[14px] inline-flex items-center gap-1.5 cursor-pointer"
+            onClick={() => onBookForClient(selectedClient)}
+            className="g-btn-primary w-full rounded-[14px] flex items-center justify-center gap-2 text-[16px] cursor-pointer"
           >
-            {showAdd ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            {showAdd ? 'Cerrar' : 'Agregar'}
-          </motion.button>
+            <Plus className="w-5 h-5" />
+            <span>Agendar nueva cita</span>
+          </button>
         </div>
 
-        <div className="relative">
-          <Search className="w-5 h-5 text-[#9E7EC8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="space-y-2.5">
+          <div className="text-[15px] font-bold px-1">
+            Historial de citas ({clientHistory.length})
+          </div>
+          {clientHistory.length > 0 ? (
+            clientHistory.map((appt) => (
+              <div
+                key={appt.id}
+                className="g-card rounded-[16px] p-3.5 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="text-[16px] font-semibold truncate">
+                    {appt.services.filter(Boolean).join(', ') || 'Cita general'}
+                  </div>
+                  <div className="text-[14px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                    {formatLongDateES(appt.date)} · {formatTime12h(appt.time)}
+                  </div>
+                </div>
+                {typeof appt.price === 'number' && appt.price > 0 && (
+                  <span className="text-[15px] font-bold tabular-nums shrink-0">
+                    ${appt.price.toLocaleString('es-CO')}
+                  </span>
+                )}
+              </div>
+            ))
+          ) : (
+            <div
+              className="rounded-[16px] p-4 text-[14px]"
+              style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+            >
+              Aún no tiene citas registradas en este periodo.
+            </div>
+          )}
+        </div>
+
+        <div className="pt-2">
+          {!confirmDelete ? (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="w-full min-h-[48px] rounded-[14px] flex items-center justify-center gap-2 font-semibold text-[15px] cursor-pointer"
+              style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-text)' }}
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Eliminar cliente</span>
+            </button>
+          ) : (
+            <div
+              className="rounded-[16px] p-4 space-y-3"
+              style={{ backgroundColor: 'var(--danger-bg)' }}
+            >
+              <p className="text-[15px]" style={{ color: 'var(--text-primary)' }}>
+                ¿Seguro que quieres eliminar a <strong>{selectedClient.name}</strong> de tu
+                directorio?
+              </p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="g-btn-secondary rounded-[12px] text-[15px] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await onDeleteClient(selectedClient.id);
+                    setSelectedClientId(null);
+                    setConfirmDelete(false);
+                  }}
+                  className="min-h-[48px] rounded-[12px] font-bold text-[15px] cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--danger-solid)',
+                    color: 'var(--danger-on)',
+                  }}
+                >
+                  Sí, eliminar
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search
+            className="w-5 h-5 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            style={{ color: 'var(--text-muted)' }}
+          />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar clienta por nombre o celular..."
-            className="w-full min-h-[48px] pl-11 pr-4 rounded-2xl bg-[#FAF8FC] border border-[#DFD2F2] text-[17px] text-[#24172D] placeholder:text-[#9A8AAE] focus:outline-none focus:border-[#5B3272]"
+            placeholder="Buscar por nombre o teléfono..."
+            className="g-input w-full rounded-[14px] pl-11 pr-4"
           />
         </div>
+        <button
+          type="button"
+          aria-label="Agregar cliente"
+          onClick={() => setAddOpen((prev) => !prev)}
+          className="g-btn-secondary w-12 h-[50px] rounded-[14px] flex items-center justify-center shrink-0 cursor-pointer"
+        >
+          {addOpen ? <X className="w-5 h-5" /> : <UserPlus className="w-5 h-5" />}
+        </button>
       </div>
 
-      {/* Inline add client card */}
-      <AnimatePresence>
-        {showAdd && (
-          <motion.form
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            onSubmit={handleAddSubmit}
-            className="overflow-hidden"
+      {addOpen && (
+        <form onSubmit={handleAddSubmit} className="g-card rounded-[20px] p-4 space-y-3">
+          <h3 className="text-[17px] font-bold">Nuevo cliente</h3>
+          <input
+            type="text"
+            required
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Nombre completo *"
+            className="g-input w-full rounded-[14px] px-4"
+          />
+          <input
+            type="tel"
+            value={newPhone}
+            onChange={(e) => setNewPhone(e.target.value)}
+            placeholder="Teléfono (opcional)"
+            className="g-input w-full rounded-[14px] px-4 tabular-nums"
+          />
+          <textarea
+            rows={2}
+            value={newNotes}
+            onChange={(e) => setNewNotes(e.target.value)}
+            placeholder="Notas (tinte preferido, alergias...)"
+            className="g-input w-full rounded-[14px] p-3"
+          />
+          <button
+            type="submit"
+            disabled={saving}
+            className="g-btn-primary w-full rounded-[14px] text-[16px] cursor-pointer disabled:opacity-60"
           >
-            <div className="bg-white rounded-[24px] border border-[#DFD2F2] p-4 shadow-pearl space-y-3">
-              <p className="text-[15px] font-bold text-[#5B3272]">Nueva clienta frecuente</p>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Nombre completo"
-                required
-                className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#FAF8FC] border border-[#DFD2F2] text-[17px] text-[#24172D]"
-              />
-              <input
-                type="tel"
-                inputMode="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="Celular / WhatsApp"
-                className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#FAF8FC] border border-[#DFD2F2] text-[17px] text-[#24172D]"
-              />
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Preferencias (ej. tinte 7.1, corte en capas)"
-                className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#FAF8FC] border border-[#DFD2F2] text-[17px] text-[#24172D]"
-              />
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full min-h-[48px] rounded-2xl bg-[#5B3272] text-white font-bold text-[16px] cursor-pointer"
-              >
-                {saving ? 'Guardando...' : 'Guardar clienta'}
-              </button>
-            </div>
-          </motion.form>
-        )}
-      </AnimatePresence>
+            {saving ? 'Guardando…' : 'Guardar cliente'}
+          </button>
+        </form>
+      )}
 
-      {/* Client list */}
+      <div className="text-[14px] px-1" style={{ color: 'var(--text-secondary)' }}>
+        {filtered.length} {filtered.length === 1 ? 'cliente' : 'clientes'} (se guardan
+        automáticamente al agendar)
+      </div>
+
       {filtered.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {filtered.map((client) => {
-            const waUrl = buildWhatsAppDirectUrl(client.phone, client.name);
-            const telUrl = buildTelUrl(client.phone);
-            const confirming = confirmDeleteId === client.id;
-
-            return (
-              <motion.div
-                key={client.id}
-                layout
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="bg-white rounded-[22px] border border-[#EAE1F5] p-4 shadow-pearl"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-2xl bg-[#F2EBFA] text-[#5B3272] font-display text-xl font-bold flex items-center justify-center shrink-0">
-                      {client.name.trim().charAt(0).toUpperCase() || <UserRound className="w-5 h-5" />}
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="text-[18px] font-bold text-[#24172D] truncate">
-                        {client.name}
-                      </h3>
-                      <p className="text-[14px] text-[#665574] tabular-nums">
-                        {client.phone || 'Sin teléfono guardado'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <span className="text-[12px] font-bold text-[#5B3272] bg-[#F2EBFA] border border-[#DFD2F2] px-2.5 py-1 rounded-full shrink-0">
-                    {client.visitCount} {client.visitCount === 1 ? 'cita' : 'citas'}
-                  </span>
+        <div className="space-y-2.5">
+          {filtered.map((client) => (
+            <button
+              key={client.id}
+              type="button"
+              onClick={() => setSelectedClientId(client.id)}
+              className="g-card w-full text-left rounded-[18px] p-4 flex items-center justify-between gap-3 cursor-pointer transition-opacity hover:opacity-95"
+            >
+              <div className="min-w-0">
+                <div className="text-[17px] font-semibold truncate">{client.name}</div>
+                <div
+                  className="text-[14px] tabular-nums mt-0.5 truncate"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {client.phone || 'Sin teléfono'}
+                  {client.lastVisitDate ? ` · Última: ${formatShortDateES(client.lastVisitDate)}` : ''}
                 </div>
-
-                {(client.lastVisitDate || client.notes) && (
-                  <div className="mt-3 pt-2.5 border-t border-[#F4EFF9] text-[14px] text-[#665574] space-y-1">
-                    {client.lastVisitDate && (
-                      <p>
-                        Última visita:{' '}
-                        <span className="font-semibold text-[#24172D]">
-                          {formatShortDateES(client.lastVisitDate)}
-                        </span>
-                        {client.lastServices && client.lastServices.length > 0 && (
-                          <span> · {client.lastServices.join(', ')}</span>
-                        )}
-                      </p>
-                    )}
-                    {client.notes && <p className="italic">{client.notes}</p>}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center gap-2 mt-3">
-                  <button
-                    type="button"
-                    onClick={() => onBookForClient(client)}
-                    className="flex-1 min-w-[130px] min-h-[46px] px-3.5 rounded-2xl bg-[#5B3272] text-white font-bold text-[14px] inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform"
-                  >
-                    <CalendarPlus className="w-4 h-4" />
-                    Nueva cita
-                  </button>
-
-                  {waUrl && (
-                    <a
-                      href={waUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`WhatsApp a ${client.name}`}
-                      className="min-h-[46px] px-3.5 rounded-2xl bg-[#E8F7EF] border border-[#BDE5CF] text-[#1E7E4E] font-bold text-[14px] inline-flex items-center justify-center gap-1.5"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      WhatsApp
-                    </a>
-                  )}
-
-                  {telUrl && (
-                    <a
-                      href={telUrl}
-                      aria-label={`Llamar a ${client.name}`}
-                      className="w-[46px] min-h-[46px] rounded-2xl bg-[#F2EBFA] border border-[#DFD2F2] text-[#5B3272] inline-flex items-center justify-center"
-                    >
-                      <Phone className="w-4 h-4" />
-                    </a>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!confirming) {
-                        setConfirmDeleteId(client.id);
-                      } else {
-                        setConfirmDeleteId(null);
-                        void onDeleteClient(client.id);
-                      }
-                    }}
-                    aria-label="Eliminar clienta"
-                    className={`min-h-[46px] px-3 rounded-2xl border inline-flex items-center justify-center cursor-pointer transition-colors ${
-                      confirming
-                        ? 'bg-[#9B4760] border-[#9B4760] text-white text-[13px] font-bold'
-                        : 'bg-[#FBEFF3] border-[#EED6DE] text-[#9B4760]'
-                    }`}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    {confirming && <span className="ml-1">Borrar</span>}
-                  </button>
-                </div>
-              </motion.div>
-            );
-          })}
+              </div>
+              <ChevronRight
+                className="w-5 h-5 shrink-0"
+                style={{ color: 'var(--text-muted)' }}
+              />
+            </button>
+          ))}
         </div>
       ) : (
-        <div className="bg-white rounded-[24px] border border-[#EAE1F5] p-8 text-center shadow-pearl">
-          <p className="text-[16px] font-semibold text-[#24172D]">No hay clientas aquí</p>
-          <p className="text-[14px] text-[#665574] mt-1">
-            Cada vez que guardes una cita, la clienta aparecerá automáticamente en esta lista.
-          </p>
+        <div
+          className="g-card rounded-[20px] p-6 text-center text-[15px]"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          No encontramos clientes con esa búsqueda.
         </div>
       )}
     </div>

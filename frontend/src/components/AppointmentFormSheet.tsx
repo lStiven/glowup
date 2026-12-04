@@ -1,496 +1,692 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { AlertTriangle, Check, Clock, Plus, Sparkles, X } from 'lucide-react';
-import { QUICK_TIME_SLOTS, SERVICE_PRESETS } from '../constants/services';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ChevronDown, X } from 'lucide-react';
+import { DURATION_OPTIONS, QUICK_TIME_SLOTS, QUICK_WORK_CHIPS } from '../constants/services';
 import { Appointment, AppointmentInput, Client } from '../types';
 import {
-  addDaysISO,
   findConflictingAppointment,
   findNextAvailableTime,
-  formatConflictMessage,
+  formatLongDateES,
   formatTime12h,
-  getTodayISO,
 } from '../utils/dates';
+import { ModernDatePicker } from './ModernDatePicker';
 
 interface AppointmentFormSheetProps {
   open: boolean;
-  initialAppointment: Appointment | null;
   defaultDate: string;
-  prefillClient: Client | null;
-  appointments: Appointment[];
+  editingAppointment?: Appointment | null;
+  prefillClient?: Client | null;
+  prefillService?: string;
   clients: Client[];
+  existingAppointments: Appointment[];
   onClose: () => void;
   onSave: (input: AppointmentInput, existingId?: string) => Promise<void>;
 }
 
+function normalizeSearch(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseServiceList(workText: string): string[] {
+  return workText
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 export function AppointmentFormSheet({
   open,
-  initialAppointment,
   defaultDate,
+  editingAppointment,
   prefillClient,
-  appointments,
+  prefillService,
   clients,
+  existingAppointments,
   onClose,
   onSave,
 }: AppointmentFormSheetProps) {
   const [clientName, setClientName] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [clientPhone, setClientPhone] = useState('');
   const [date, setDate] = useState(defaultDate);
   const [time, setTime] = useState('10:00');
-  const [services, setServices] = useState<string[]>(['Corte']);
-  const [customService, setCustomService] = useState('');
+  const [customTimeOpen, setCustomTimeOpen] = useState(false);
+  const [workText, setWorkText] = useState('');
+  const [duration, setDuration] = useState('1 h');
+  const [durationTouched, setDurationTouched] = useState(false);
+  const [priceText, setPriceText] = useState('');
   const [notes, setNotes] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
 
-  const today = getTodayISO();
-  const tomorrow = addDaysISO(today, 1);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [pendingConflict, setPendingConflict] = useState<Appointment | null>(null);
+
+  const wasOpenRef = useRef(false);
+  const prevEditIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      prevEditIdRef.current = null;
+      return;
+    }
+
+    const nextEditId = editingAppointment?.id ?? null;
+    if (wasOpenRef.current && prevEditIdRef.current === nextEditId) {
+      return;
+    }
+    wasOpenRef.current = true;
+    prevEditIdRef.current = nextEditId;
+
     setError(null);
-    if (initialAppointment) {
-      setClientName(initialAppointment.clientName);
-      setClientPhone(initialAppointment.clientPhone);
-      setDate(initialAppointment.date);
-      setTime(initialAppointment.time);
-      setServices(initialAppointment.services.length ? initialAppointment.services : ['Corte']);
-      setNotes(initialAppointment.notes);
-    } else if (prefillClient) {
-      setClientName(prefillClient.name);
-      setClientPhone(prefillClient.phone);
-      setDate(defaultDate);
-      setTime(findNextAvailableTime(appointments, defaultDate, '10:00') ?? '10:00');
-      setServices(
-        prefillClient.lastServices && prefillClient.lastServices.length > 0
-          ? prefillClient.lastServices
-          : ['Corte']
+    setSaving(false);
+    setPendingConflict(null);
+    setDurationTouched(false);
+
+    if (editingAppointment) {
+      setClientName(editingAppointment.clientName);
+      setSelectedClientId(editingAppointment.clientId ?? null);
+      setClientPhone(editingAppointment.clientPhone);
+      setDate(editingAppointment.date);
+      setTime(editingAppointment.time);
+      setCustomTimeOpen(!QUICK_TIME_SLOTS.some((s) => s.value === editingAppointment.time));
+      setWorkText(editingAppointment.services.join(', '));
+      setDuration(editingAppointment.duration || '1 h');
+      setPriceText(
+        typeof editingAppointment.price === 'number' && editingAppointment.price > 0
+          ? String(editingAppointment.price)
+          : ''
       );
-      setNotes(prefillClient.notes || '');
+      setNotes(editingAppointment.notes);
+      setMoreOpen(
+        Boolean(
+          editingAppointment.clientPhone ||
+            editingAppointment.price ||
+            editingAppointment.notes ||
+            editingAppointment.duration
+        )
+      );
     } else {
-      setClientName('');
-      setClientPhone('');
+      const suggestedTime =
+        findNextAvailableTime(existingAppointments, defaultDate, '09:00') ?? '10:00';
+      setClientName(prefillClient?.name ?? '');
+      setSelectedClientId(prefillClient?.id ?? null);
+      setClientPhone(prefillClient?.phone ?? '');
       setDate(defaultDate);
-      setTime(findNextAvailableTime(appointments, defaultDate, '10:00') ?? '10:00');
-      setServices(['Corte']);
+      setTime(suggestedTime);
+      setCustomTimeOpen(!QUICK_TIME_SLOTS.some((s) => s.value === suggestedTime));
+      setWorkText(prefillService ?? '');
+      setDuration('1 h');
+      setPriceText('');
       setNotes('');
+      setMoreOpen(Boolean(prefillClient?.phone));
     }
-    setCustomService('');
-  }, [open, initialAppointment, prefillClient, defaultDate, appointments]);
+  }, [open, editingAppointment, prefillClient, prefillService, defaultDate, existingAppointments]);
 
-  const conflictingAppointment = useMemo(
-    () => findConflictingAppointment(appointments, date, time, initialAppointment?.id),
-    [appointments, date, time, initialAppointment?.id]
-  );
+  const clientSuggestions = useMemo(() => {
+    const q = normalizeSearch(clientName);
+    if (!q || selectedClientId) return [];
+    return clients.filter((c) => normalizeSearch(c.name).includes(q)).slice(0, 3);
+  }, [clientName, selectedClientId, clients]);
 
-  const suggestedTime = useMemo(
-    () =>
-      conflictingAppointment
-        ? findNextAvailableTime(appointments, date, time, initialAppointment?.id)
-        : null,
-    [conflictingAppointment, appointments, date, time, initialAppointment?.id]
-  );
+  const conflictingSlots = useMemo(() => {
+    const set = new Set<string>();
+    for (const slot of QUICK_TIME_SLOTS) {
+      if (
+        findConflictingAppointment(
+          existingAppointments,
+          date,
+          slot.value,
+          editingAppointment?.id
+        ) !== null
+      ) {
+        set.add(slot.value);
+      }
+    }
+    return set;
+  }, [existingAppointments, date, editingAppointment?.id]);
 
-  const matchingClients = useMemo(() => {
-    const q = clientName.trim().toLowerCase();
-    if (!q) return clients.slice(0, 5);
-    return clients
-      .filter((c) => c.name.toLowerCase().includes(q) || c.phone.includes(q))
-      .slice(0, 5);
-  }, [clientName, clients]);
+  const activeDayAppointmentsCount = useMemo(() => {
+    return existingAppointments.filter(
+      (a) =>
+        a.status !== 'cancelled' &&
+        a.date === date &&
+        (!editingAppointment || a.id !== editingAppointment.id)
+    ).length;
+  }, [existingAppointments, date, editingAppointment]);
 
-  const toggleService = (name: string) => {
-    setServices((prev) =>
-      prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]
-    );
+  const selectedServicesSet = useMemo(() => {
+    return new Set(parseServiceList(workText).map((s) => s.toLowerCase()));
+  }, [workText]);
+
+  if (!open) return null;
+
+  const handleDateChange = (nextDate: string) => {
+    setDate(nextDate);
+    setError(null);
+    if (!editingAppointment) {
+      const hasConflict =
+        findConflictingAppointment(existingAppointments, nextDate, time) !== null;
+      if (hasConflict) {
+        const nextAvailable = findNextAvailableTime(existingAppointments, nextDate, time);
+        if (nextAvailable) {
+          setTime(nextAvailable);
+          setCustomTimeOpen(!QUICK_TIME_SLOTS.some((s) => s.value === nextAvailable));
+        }
+      }
+    }
   };
 
-  const addCustomService = () => {
-    const trimmed = customService.trim();
-    if (!trimmed) return;
-    if (!services.includes(trimmed)) {
-      setServices((prev) => [...prev, trimmed]);
-    }
-    setCustomService('');
+  const handleToggleChip = (chip: string) => {
+    const current = parseServiceList(workText);
+    const chipLower = chip.toLowerCase();
+    const exists = current.some((s) => s.toLowerCase() === chipLower);
+    const updated = exists
+      ? current.filter((s) => s.toLowerCase() !== chipLower)
+      : [...current, chip];
+    setWorkText(updated.join(', '));
   };
 
-  const selectFrequentClient = (client: Client) => {
-    setClientName(client.name);
-    if (client.phone) setClientPhone(client.phone);
-    if (!notes && client.notes) setNotes(client.notes);
+  const buildPayload = (allowOverlap: boolean): AppointmentInput => {
+    const services = parseServiceList(workText);
+    const parsedPrice = priceText.trim() ? Number(priceText.trim()) : undefined;
+    const includeDuration =
+      durationTouched || Boolean(editingAppointment?.duration) || moreOpen;
+
+    return {
+      clientName: clientName.trim(),
+      clientPhone: clientPhone.trim(),
+      date,
+      time,
+      services,
+      duration: includeDuration ? duration : undefined,
+      price:
+        typeof parsedPrice === 'number' && Number.isFinite(parsedPrice) && parsedPrice > 0
+          ? Math.round(parsedPrice)
+          : undefined,
+      notes: notes.trim(),
+      allowOverlap,
+    };
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (saving) return;
-
-    const cleanName = clientName.trim();
-    if (!cleanName) {
-      setError('Escribe el nombre de la clienta.');
-      return;
-    }
-
-    const finalServices = customService.trim()
-      ? Array.from(new Set([...services, customService.trim()]))
-      : services;
-
-    if (finalServices.length === 0) {
-      setError('Selecciona al menos un tipo de trabajo.');
-      return;
-    }
-
-    if (conflictingAppointment) {
-      setError(formatConflictMessage(conflictingAppointment));
-      return;
-    }
-
+  const executeSave = async (allowOverlap: boolean) => {
     setSaving(true);
     setError(null);
     try {
-      await onSave(
-        {
-          clientName: cleanName,
-          clientPhone: clientPhone.trim(),
-          date,
-          time,
-          services: finalServices,
-          notes: notes.trim(),
-        },
-        initialAppointment?.id
-      );
+      await onSave(buildPayload(allowOverlap), editingAppointment?.id);
+      setPendingConflict(null);
       onClose();
-    } catch (err: unknown) {
+    } catch (err) {
+      setPendingConflict(null);
       setError(err instanceof Error ? err.message : 'No se pudo guardar la cita.');
     } finally {
       setSaving(false);
     }
   };
 
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!clientName.trim()) {
+      setError('Escribe el nombre del cliente para guardar.');
+      return;
+    }
+    if (!date) {
+      setError('Selecciona una fecha válida.');
+      return;
+    }
+    if (!time) {
+      setError('Elige una hora para la cita.');
+      return;
+    }
+
+    const conflict = findConflictingAppointment(
+      existingAppointments,
+      date,
+      time,
+      editingAppointment?.id
+    );
+    if (conflict) {
+      setPendingConflict(conflict);
+      return;
+    }
+
+    void executeSave(false);
+  };
+
   return (
-    <AnimatePresence>
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+    <div
+      className="fixed inset-0 z-50 flex items-end lg:items-center justify-center bg-black/50 p-0 lg:p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={editingAppointment ? 'Editar cita' : 'Nueva cita'}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full lg:max-w-[540px] rounded-t-[26px] lg:rounded-[24px] max-h-[94dvh] flex flex-col overflow-hidden relative"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-subtle)',
+          boxShadow: 'var(--elevated-shadow)',
+        }}
+      >
+        {/* Header */}
+        <div
+          className="px-5 py-4 flex items-center justify-between border-b shrink-0"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <h2 className="font-display text-[22px] font-semibold">
+            {editingAppointment ? 'Editar cita' : 'Nueva cita'}
+          </h2>
+          <button
+            type="button"
+            aria-label="Cerrar formulario"
             onClick={onClose}
-            className="absolute inset-0 bg-[#24172D]/35 backdrop-blur-xs"
-          />
-
-          <motion.div
-            initial={{ y: '100%', opacity: 0.7 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: '100%', opacity: 0.7 }}
-            transition={{ type: 'spring', damping: 30, stiffness: 330 }}
-            className="relative w-full max-w-md sm:max-w-xl bg-[#FAF8FC] rounded-t-[30px] sm:rounded-[30px] border-t sm:border border-[#EAE1F5] p-5 pb-7 safe-bottom shadow-2xl max-h-[92dvh] overflow-y-auto"
+            className="w-12 h-12 rounded-full flex items-center justify-center cursor-pointer"
+            style={{ backgroundColor: 'var(--bg-subtle)' }}
           >
-            <div className="w-10 h-1.5 bg-[#DFD2F2] rounded-full mx-auto mb-4 sm:hidden" />
+            <X className="w-5 h-5" />
+          </button>
+        </div>
 
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-[#F2EBFA] text-[#5B3272] flex items-center justify-center">
-                  <Sparkles className="w-5 h-5" />
-                </div>
-                <h2 className="font-display text-2xl font-semibold text-[#24172D]">
-                  {initialAppointment ? 'Editar cita' : 'Nueva cita'}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Cerrar"
-                className="w-11 h-11 rounded-full bg-white border border-[#EAE1F5] text-[#665574] flex items-center justify-center cursor-pointer"
+        {/* Form body */}
+        <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
+          <div className="p-5 overflow-y-auto space-y-6 flex-1">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-[14px] p-3.5 text-[15px] font-medium flex items-center gap-2.5"
+                style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-text)' }}
               >
-                <X className="w-5 h-5" />
-              </button>
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {/* 1. Cliente */}
+            <div className="space-y-1.5">
+              <label htmlFor="appt-client-name" className="text-[15px] font-semibold block">
+                ¿Quién viene? <span style={{ color: 'var(--accent)' }}>*</span>
+              </label>
+              <input
+                id="appt-client-name"
+                type="text"
+                autoComplete="off"
+                value={clientName}
+                onChange={(e) => {
+                  setClientName(e.target.value);
+                  setSelectedClientId(null);
+                  setError(null);
+                }}
+                placeholder="Ej. Carla Ramírez"
+                className="g-input w-full rounded-[14px] px-4"
+              />
+              {clientSuggestions.length > 0 ? (
+                <div className="space-y-1.5 pt-1">
+                  {clientSuggestions.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setClientName(c.name);
+                        setSelectedClientId(c.id);
+                        if (c.phone) setClientPhone(c.phone);
+                      }}
+                      className="w-full min-h-[48px] px-3.5 py-2 rounded-[12px] flex items-center justify-between gap-2 text-left cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--accent-soft)',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      <span className="font-semibold text-[16px] truncate">{c.name}</span>
+                      <span className="text-[13px] tabular-nums shrink-0 opacity-85">
+                        {c.phone || 'Cliente guardado'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                clientName.trim().length > 0 &&
+                !selectedClientId && (
+                  <p className="text-[13px] px-1" style={{ color: 'var(--text-muted)' }}>
+                    Se guardará automáticamente en tu lista de clientes.
+                  </p>
+                )
+              )}
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Client name + frequent client autocomplete chips */}
-              <div className="bg-white rounded-[22px] border border-[#EAE1F5] p-4 shadow-pearl space-y-3">
-                <div>
-                  <label
-                    htmlFor="appt-client-name"
-                    className="block text-[14px] font-bold text-[#5B3272] mb-1.5"
-                  >
-                    Nombre de la clienta
-                  </label>
-                  <input
-                    id="appt-client-name"
-                    type="text"
-                    value={clientName}
-                    onChange={(e) => setClientName(e.target.value)}
-                    placeholder="Ej. Doña Carmen"
-                    autoComplete="name"
-                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#FAF8FC] border border-[#DFD2F2] text-[17px] text-[#24172D] placeholder:text-[#9A8AAE] focus:outline-none focus:border-[#5B3272] focus:ring-2 focus:ring-[#E7DBF6]"
-                  />
-                </div>
+            {/* 2. Fecha (Primero se escoge la fecha con el calendario moderno) */}
+            <div className="space-y-2">
+              <label className="text-[15px] font-semibold block">
+                ¿Qué día? <span style={{ color: 'var(--accent)' }}>*</span>
+              </label>
+              <ModernDatePicker
+                value={date}
+                appointments={existingAppointments}
+                excludeAppointmentId={editingAppointment?.id}
+                onChange={handleDateChange}
+              />
+            </div>
 
-                {!initialAppointment && matchingClients.length > 0 && (
-                  <div>
-                    <p className="text-[12px] font-semibold text-[#665574] mb-1.5">
-                      Clientas frecuentes (toca para rellenar):
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {matchingClients.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => selectFrequentClient(c)}
-                          className="min-h-[36px] px-3 py-1 rounded-full bg-[#F2EBFA] border border-[#DFD2F2] text-[13px] font-semibold text-[#5B3272] active:scale-95 transition-transform cursor-pointer"
-                        >
-                          {c.name}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div>
-                  <label
-                    htmlFor="appt-client-phone"
-                    className="block text-[14px] font-bold text-[#5B3272] mb-1.5"
-                  >
-                    Celular / WhatsApp <span className="font-normal text-[#665574]">(opcional)</span>
+            {/* 3. Hora (Después se escoge la hora para ese día) */}
+            <div className="space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <label className="text-[15px] font-semibold block">
+                    ¿A qué hora? <span style={{ color: 'var(--accent)' }}>*</span>
                   </label>
-                  <input
-                    id="appt-client-phone"
-                    type="tel"
-                    inputMode="tel"
-                    value={clientPhone}
-                    onChange={(e) => setClientPhone(e.target.value)}
-                    placeholder="Ej. 310 456 7890"
-                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#FAF8FC] border border-[#DFD2F2] text-[17px] text-[#24172D] placeholder:text-[#9A8AAE] focus:outline-none focus:border-[#5B3272] focus:ring-2 focus:ring-[#E7DBF6] tabular-nums"
-                  />
+                  <p className="text-[13px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                    Para el {formatLongDateES(date)}
+                    {activeDayAppointmentsCount > 0 &&
+                      ` · ${activeDayAppointmentsCount} ${
+                        activeDayAppointmentsCount === 1 ? 'cita agendada' : 'citas agendadas'
+                      }`}
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setCustomTimeOpen((prev) => !prev)}
+                  className="min-h-[48px] px-3 rounded-[12px] text-[14px] font-bold cursor-pointer shrink-0 transition-colors"
+                  style={{
+                    color: 'var(--accent)',
+                    backgroundColor: 'var(--accent-soft)',
+                  }}
+                >
+                  {customTimeOpen ? 'Franjas rápidas' : 'Otra hora'}
+                </button>
               </div>
 
-              {/* Date & time */}
-              <div className="bg-white rounded-[22px] border border-[#EAE1F5] p-4 shadow-pearl space-y-3.5">
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label htmlFor="appt-date" className="text-[14px] font-bold text-[#5B3272]">
-                      Fecha
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setDate(today)}
-                        className={`px-3 py-1 rounded-full text-[13px] font-bold border cursor-pointer ${
-                          date === today
-                            ? 'bg-[#5B3272] text-white border-[#5B3272]'
-                            : 'bg-[#F2EBFA] text-[#5B3272] border-[#DFD2F2]'
-                        }`}
-                      >
-                        Hoy
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDate(tomorrow)}
-                        className={`px-3 py-1 rounded-full text-[13px] font-bold border cursor-pointer ${
-                          date === tomorrow
-                            ? 'bg-[#5B3272] text-white border-[#5B3272]'
-                            : 'bg-[#F2EBFA] text-[#5B3272] border-[#DFD2F2]'
-                        }`}
-                      >
-                        Mañana
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    id="appt-date"
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#FAF8FC] border border-[#DFD2F2] text-[17px] text-[#24172D] focus:outline-none focus:border-[#5B3272]"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="appt-time" className="block text-[14px] font-bold text-[#5B3272] mb-1.5">
-                    Hora
-                  </label>
-                  <input
-                    id="appt-time"
-                    type="time"
-                    value={time}
-                    onChange={(e) => {
-                      setError(null);
-                      setTime(e.target.value);
-                    }}
-                    className={`w-full min-h-[48px] px-3.5 rounded-xl bg-[#FAF8FC] border text-[17px] text-[#24172D] focus:outline-none ${
-                      conflictingAppointment
-                        ? 'border-[#C95B7B] bg-[#FFF7F9] focus:border-[#9B4760]'
-                        : 'border-[#DFD2F2] focus:border-[#5B3272]'
-                    }`}
-                  />
-                  <div className="flex gap-1.5 overflow-x-auto sm:flex-wrap no-scrollbar pt-2">
+              {customTimeOpen ? (
+                <input
+                  type="time"
+                  aria-label="Hora exacta"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  className="g-input w-full rounded-[14px] px-4 tabular-nums"
+                />
+              ) : (
+                <>
+                  <div className="grid grid-cols-3 gap-2">
                     {QUICK_TIME_SLOTS.map((slot) => {
-                      const active = time === slot.value;
-                      const slotConflict = findConflictingAppointment(
-                        appointments,
-                        date,
-                        slot.value,
-                        initialAppointment?.id
-                      );
+                      const isSelected = time === slot.value;
+                      const isOccupied = conflictingSlots.has(slot.value);
                       return (
                         <button
                           key={slot.value}
                           type="button"
-                          onClick={() => {
-                            setError(null);
-                            setTime(slot.value);
+                          onClick={() => setTime(slot.value)}
+                          className="min-h-[48px] rounded-[12px] px-2 text-[14px] font-semibold cursor-pointer tabular-nums flex items-center justify-center gap-1.5 transition-colors"
+                          style={{
+                            backgroundColor: isSelected ? 'var(--accent)' : 'var(--bg-subtle)',
+                            color: isSelected
+                              ? 'var(--accent-on)'
+                              : isOccupied
+                                ? 'var(--text-muted)'
+                                : 'var(--text-primary)',
                           }}
-                          title={
-                            slotConflict
-                              ? `Ocupado por ${slotConflict.clientName} (${formatTime12h(slotConflict.time)})`
-                              : `Disponible: ${slot.label}`
-                          }
-                          className={`shrink-0 min-h-[38px] px-3 rounded-full text-[13px] font-bold border cursor-pointer transition-colors inline-flex items-center gap-1 ${
-                            active && slotConflict
-                              ? 'bg-[#9B4760] text-white border-[#9B4760]'
-                              : active
-                              ? 'bg-[#5B3272] text-white border-[#5B3272]'
-                              : slotConflict
-                              ? 'bg-[#F5F1F8] text-[#9A8AAE] border-[#EAE1F5] line-through'
-                              : 'bg-[#FAF8FC] text-[#5B3272] border-[#DFD2F2] hover:bg-[#F2EBFA]'
-                          }`}
                         >
-                          {slot.label}
+                          <span>{slot.label}</span>
+                          {isOccupied && (
+                            <span
+                              aria-label="Horario ocupado o cercano"
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{
+                                backgroundColor: isSelected
+                                  ? 'var(--accent-on)'
+                                  : 'var(--warning-text)',
+                              }}
+                            />
+                          )}
                         </button>
                       );
                     })}
                   </div>
-
-                  {conflictingAppointment && (
+                  {conflictingSlots.size > 0 && (
                     <div
-                      role="alert"
-                      className="mt-3 rounded-2xl bg-[#FDF2F5] border border-[#F0C8D4] p-3.5 space-y-2.5"
+                      className="flex items-center gap-1.5 text-[12px] px-1"
+                      style={{ color: 'var(--text-muted)' }}
                     >
-                      <div className="flex items-start gap-2.5">
-                        <AlertTriangle className="w-5 h-5 text-[#9B4760] shrink-0 mt-0.5" />
-                        <p className="text-[14px] font-medium text-[#7D2E46] leading-snug">
-                          {formatConflictMessage(conflictingAppointment)}
-                        </p>
-                      </div>
-                      {suggestedTime && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setError(null);
-                            setTime(suggestedTime);
-                          }}
-                          className="min-h-[42px] px-4 rounded-xl bg-white border border-[#E6B5C4] text-[#5B3272] font-bold text-[14px] inline-flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-95 transition-transform"
-                        >
-                          <Clock className="w-4 h-4" />
-                          Usar {formatTime12h(suggestedTime)} (disponible)
-                        </button>
-                      )}
+                      <span
+                        className="w-2 h-2 rounded-full inline-block shrink-0"
+                        style={{ backgroundColor: 'var(--warning-text)' }}
+                      />
+                      <span>Con cita o a menos de 1 h de otra cita</span>
                     </div>
                   )}
-                </div>
-              </div>
-
-              {/* Services */}
-              <div className="bg-white rounded-[22px] border border-[#EAE1F5] p-4 shadow-pearl space-y-3">
-                <p className="text-[14px] font-bold text-[#5B3272]">
-                  Tipo de trabajo <span className="font-normal text-[#665574]">(puedes elegir varios)</span>
-                </p>
-
-                <div className="flex flex-wrap gap-2">
-                  {SERVICE_PRESETS.map((preset) => {
-                    const selected = services.includes(preset.name);
-                    return (
-                      <button
-                        key={preset.name}
-                        type="button"
-                        onClick={() => toggleService(preset.name)}
-                        className={`min-h-[42px] px-3.5 py-1.5 rounded-full text-[14px] font-semibold border inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                          selected
-                            ? 'bg-[#5B3272] text-white border-[#5B3272] shadow-xs'
-                            : 'bg-[#FAF8FC] text-[#24172D] border-[#DFD2F2]'
-                        }`}
-                      >
-                        {selected && <Check className="w-4 h-4" />}
-                        {preset.name}
-                      </button>
-                    );
-                  })}
-
-                  {/* Show any custom services not in presets */}
-                  {services
-                    .filter((s) => !SERVICE_PRESETS.some((p) => p.name === s))
-                    .map((custom) => (
-                      <button
-                        key={custom}
-                        type="button"
-                        onClick={() => toggleService(custom)}
-                        className="min-h-[42px] px-3.5 py-1.5 rounded-full text-[14px] font-semibold bg-[#5B3272] text-white border border-[#5B3272] inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Check className="w-4 h-4" />
-                        {custom}
-                      </button>
-                    ))}
-                </div>
-
-                {/* Add custom service */}
-                <div className="flex gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={customService}
-                    onChange={(e) => setCustomService(e.target.value)}
-                    placeholder="Agregar otro servicio..."
-                    className="flex-1 min-h-[46px] px-3.5 rounded-xl bg-[#FAF8FC] border border-[#DFD2F2] text-[17px] text-[#24172D] placeholder:text-[#9A8AAE] focus:outline-none focus:border-[#5B3272]"
-                  />
-                  <button
-                    type="button"
-                    onClick={addCustomService}
-                    aria-label="Agregar servicio personalizado"
-                    className="w-12 min-h-[46px] rounded-xl bg-[#F2EBFA] border border-[#DFD2F2] text-[#5B3272] flex items-center justify-center cursor-pointer"
-                  >
-                    <Plus className="w-5 h-5" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Notes */}
-              <div className="bg-white rounded-[22px] border border-[#EAE1F5] p-4 shadow-pearl">
-                <label htmlFor="appt-notes" className="block text-[14px] font-bold text-[#5B3272] mb-1.5">
-                  Notas <span className="font-normal text-[#665574]">(tono de tinte, detalles, etc.)</span>
-                </label>
-                <textarea
-                  id="appt-notes"
-                  rows={3}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Ej. Tono 7.1 sin amoníaco, prefiere lavado tibio..."
-                  className="w-full p-3.5 rounded-xl bg-[#FAF8FC] border border-[#DFD2F2] text-[17px] text-[#24172D] placeholder:text-[#9A8AAE] focus:outline-none focus:border-[#5B3272] resize-none"
-                />
-              </div>
-
-              {error && (
-                <p className="text-[14px] font-semibold text-[#9B4760] bg-[#FBEFF3] border border-[#EED6DE] px-4 py-3 rounded-2xl">
-                  {error}
-                </p>
+                </>
               )}
+            </div>
 
-              <motion.button
-                type="submit"
-                whileTap={{ scale: 0.98 }}
-                disabled={saving || Boolean(conflictingAppointment)}
-                className="w-full min-h-[54px] rounded-2xl bg-[#5B3272] hover:bg-[#452459] text-white font-bold text-[17px] shadow-plum-lg disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            {/* 4. Tipo de trabajo (opcional) */}
+            <div className="space-y-2">
+              <label htmlFor="appt-work" className="text-[15px] font-semibold block">
+                Tipo de trabajo{' '}
+                <span className="font-normal" style={{ color: 'var(--text-muted)' }}>
+                  (opcional)
+                </span>
+              </label>
+              <input
+                id="appt-work"
+                type="text"
+                value={workText}
+                onChange={(e) => setWorkText(e.target.value)}
+                placeholder="Ej. Corte y cepillado, manicura..."
+                className="g-input w-full rounded-[14px] px-4"
+              />
+              <div className="flex flex-wrap gap-2">
+                {QUICK_WORK_CHIPS.map((chip) => {
+                  const active = selectedServicesSet.has(chip.toLowerCase());
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleToggleChip(chip)}
+                      className="min-h-[48px] px-4 rounded-full text-[14px] font-semibold cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                        color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                        border: active
+                          ? '1.5px solid var(--accent)'
+                          : '1.5px solid transparent',
+                      }}
+                    >
+                      {chip}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 5. Acordeón Más información */}
+            <div
+              className="rounded-[16px] overflow-hidden border"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                aria-expanded={moreOpen}
+                onClick={() => setMoreOpen((prev) => !prev)}
+                className="w-full min-h-[50px] px-4 flex items-center justify-between font-semibold text-[15px] cursor-pointer"
+                style={{ backgroundColor: 'var(--bg-subtle)' }}
               >
-                {saving
-                  ? 'Guardando...'
-                  : initialAppointment
+                <span>Más información (teléfono, precio, notas)</span>
+                <ChevronDown
+                  className={`w-5 h-5 transition-transform ${moreOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              {moreOpen && (
+                <div
+                  className="p-4 space-y-3.5"
+                  style={{ backgroundColor: 'var(--bg-surface)' }}
+                >
+                  <div>
+                    <label htmlFor="appt-phone" className="text-[14px] font-semibold block mb-1">
+                      Teléfono (para WhatsApp)
+                    </label>
+                    <input
+                      id="appt-phone"
+                      type="tel"
+                      value={clientPhone}
+                      onChange={(e) => setClientPhone(e.target.value)}
+                      placeholder="Ej. 300 456 7890"
+                      className="g-input w-full rounded-[14px] px-4 tabular-nums"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="appt-duration"
+                        className="text-[14px] font-semibold block mb-1"
+                      >
+                        Duración
+                      </label>
+                      <select
+                        id="appt-duration"
+                        value={duration}
+                        onChange={(e) => {
+                          setDuration(e.target.value);
+                          setDurationTouched(true);
+                        }}
+                        className="g-input w-full rounded-[14px] px-3"
+                      >
+                        {DURATION_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="appt-price" className="text-[14px] font-semibold block mb-1">
+                        Precio
+                      </label>
+                      <input
+                        id="appt-price"
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        value={priceText}
+                        onChange={(e) => setPriceText(e.target.value)}
+                        placeholder="Ej. 35000"
+                        className="g-input w-full rounded-[14px] px-3 tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="appt-notes" className="text-[14px] font-semibold block mb-1">
+                      Notas
+                    </label>
+                    <textarea
+                      id="appt-notes"
+                      rows={2}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Color de tinte, preferencia..."
+                      className="g-input w-full rounded-[14px] p-3"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Sticky submit footer */}
+          <div
+            className="p-4 border-t shrink-0 safe-bottom"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface)',
+            }}
+          >
+            <button
+              type="submit"
+              disabled={saving}
+              className="g-btn-primary w-full rounded-[14px] text-[17px] cursor-pointer disabled:opacity-60"
+            >
+              {saving
+                ? 'Guardando…'
+                : editingAppointment
                   ? 'Guardar cambios'
                   : 'Guardar cita'}
-              </motion.button>
-            </form>
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>
+            </button>
+          </div>
+        </form>
+
+        {/* < 60 min Proximity Warning Confirmation Dialog */}
+        {pendingConflict && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/55 p-5">
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-label="Cita muy cerca"
+              className="w-full max-w-[390px] rounded-[22px] p-5 space-y-4"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                border: '1px solid var(--border-subtle)',
+                boxShadow: 'var(--elevated-shadow)',
+              }}
+            >
+              <div
+                className="w-12 h-12 rounded-2xl flex items-center justify-center"
+                style={{
+                  backgroundColor: 'var(--warning-bg)',
+                  color: 'var(--warning-text)',
+                }}
+              >
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="text-[19px] font-bold">Tienes una cita muy cerca</h3>
+                <p
+                  className="text-[15px] leading-relaxed"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  Ya tienes una cita a las{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    {formatTime12h(pendingConflict.time)}
+                  </strong>{' '}
+                  con{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    {pendingConflict.clientName}
+                  </strong>{' '}
+                  (menos de 1 hora de separación). ¿Estás segura de que quieres agendar también a
+                  las{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>{formatTime12h(time)}</strong>?
+                </p>
+              </div>
+              <div className="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPendingConflict(null)}
+                  className="g-btn-primary w-full rounded-[14px] text-[16px] cursor-pointer"
+                >
+                  Cambiar hora
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void executeSave(true)}
+                  className="g-btn-secondary w-full rounded-[14px] text-[15px] cursor-pointer"
+                >
+                  {saving ? 'Guardando…' : 'Agendar de todas formas'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

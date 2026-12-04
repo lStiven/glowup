@@ -1,9 +1,9 @@
 # Mi Agenda — App de Citas para Salones de Belleza
 
-Aplicación web instalable (PWA) **responsive para móvil (iPhone/Android) y escritorio**, diseñada para que cada estilista gestione sus **citas y clientas** de forma simple y privada, con estética **Perla, Lavanda Suave y Ciruela**.
+Aplicación web instalable (PWA) **responsive para móvil (iPhone/Android) y escritorio**, diseñada para que cada estilista gestione sus **citas y clientes** de forma simple y privada, con estética **Perla, Lavanda Suave y Ciruela**.
 
 ### Características principales
-- **Multi-usuario con aislamiento estricto**: cada estilista crea su propia cuenta (`usuario` + PIN numérico de 4 a 6 dígitos) y **solo puede ver y gestionar sus propias citas y clientas**.
+- **Multi-usuario con aislamiento estricto**: cada estilista crea su propia cuenta (`usuario` + PIN numérico de 4 a 6 dígitos) y **solo puede ver y gestionar sus propias citas y clientes**.
 - **Sesión de larga duración**: la sesión se recuerda automáticamente por **365 días** para evitar tener que iniciar sesión cada día.
 - **Prevención interactiva de solapamientos**: exige al menos **1 hora entre citas activas**, marca horarios ocupados en tiempo real y sugiere el siguiente espacio disponible en 1 toque.
 - **Diseño adaptable**: navegación táctil inferior en móvil y barra superior con vistas en columnas en escritorio.

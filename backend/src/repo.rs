@@ -1,23 +1,13 @@
 use async_trait::async_trait;
 use aws_sdk_dynamodb::types::AttributeValue;
 use aws_sdk_dynamodb::Client as DynamoClient;
-use chrono::{SecondsFormat, Utc};
 use std::collections::HashMap;
-use uuid::Uuid;
 
-use crate::models::{
-    conflict_error_message, find_conflicting_appointment, normalize_name, normalize_phone_digits,
-    AppError, Appointment, AppointmentInput, AppointmentStatus, Client, ClientInput, UserAccount,
-};
+use crate::models::{AppError, Appointment, AppointmentStatus, Client, UserAccount};
 
 #[async_trait]
 pub trait SalonRepository: Send + Sync {
-    async fn create_user(
-        &self,
-        username: &str,
-        salon_name: &str,
-        pin_hash: &str,
-    ) -> Result<UserAccount, AppError>;
+    async fn create_user(&self, user: &UserAccount) -> Result<(), AppError>;
     async fn find_user_by_username(&self, username: &str) -> Result<Option<UserAccount>, AppError>;
 
     async fn list_appointments(
@@ -26,33 +16,17 @@ pub trait SalonRepository: Send + Sync {
         from_date: &str,
         to_date: &str,
     ) -> Result<Vec<Appointment>, AppError>;
-    async fn create_appointment(
-        &self,
-        user_id: &str,
-        input: AppointmentInput,
-    ) -> Result<Appointment, AppError>;
-    async fn update_appointment(
+    async fn get_appointment(
         &self,
         user_id: &str,
         id: &str,
-        input: AppointmentInput,
-    ) -> Result<Appointment, AppError>;
-    async fn update_appointment_status(
-        &self,
-        user_id: &str,
-        id: &str,
-        status: AppointmentStatus,
-    ) -> Result<Appointment, AppError>;
+    ) -> Result<Option<Appointment>, AppError>;
+    async fn save_appointment(&self, user_id: &str, appt: &Appointment) -> Result<(), AppError>;
     async fn delete_appointment(&self, user_id: &str, id: &str) -> Result<(), AppError>;
 
     async fn list_clients(&self, user_id: &str) -> Result<Vec<Client>, AppError>;
-    async fn create_client(&self, user_id: &str, input: ClientInput) -> Result<Client, AppError>;
-    async fn update_client(
-        &self,
-        user_id: &str,
-        id: &str,
-        input: ClientInput,
-    ) -> Result<Client, AppError>;
+    async fn get_client(&self, user_id: &str, id: &str) -> Result<Option<Client>, AppError>;
+    async fn save_client(&self, user_id: &str, client: &Client) -> Result<(), AppError>;
     async fn delete_client(&self, user_id: &str, id: &str) -> Result<(), AppError>;
 }
 
@@ -73,156 +47,22 @@ impl DynamoSalonRepository {
     pub fn new(client: DynamoClient, table_name: String) -> Self {
         Self { client, table_name }
     }
-
-    async fn get_appointment(&self, user_id: &str, id: &str) -> Result<Appointment, AppError> {
-        let res = self
-            .client
-            .get_item()
-            .table_name(&self.table_name)
-            .key("PK", AttributeValue::S(appt_pk(user_id)))
-            .key("SK", AttributeValue::S(format!("ID#{id}")))
-            .send()
-            .await
-            .map_err(|e| AppError::Internal(format!("DynamoDB get_item error: {e}")))?;
-
-        let item = res
-            .item()
-            .ok_or_else(|| AppError::NotFound("No se encontró la cita solicitada.".to_string()))?;
-        item_to_appointment(item)
-    }
-
-    async fn get_client(&self, user_id: &str, id: &str) -> Result<Client, AppError> {
-        let res = self
-            .client
-            .get_item()
-            .table_name(&self.table_name)
-            .key("PK", AttributeValue::S(client_pk(user_id)))
-            .key("SK", AttributeValue::S(format!("ID#{id}")))
-            .send()
-            .await
-            .map_err(|e| AppError::Internal(format!("DynamoDB get_item error: {e}")))?;
-
-        let item = res.item().ok_or_else(|| {
-            AppError::NotFound("No se encontró la clienta solicitada.".to_string())
-        })?;
-        item_to_client(item)
-    }
-
-    async fn upsert_client_from_appointment(
-        &self,
-        user_id: &str,
-        name: &str,
-        phone: &str,
-        visit_date: &str,
-        services: &[String],
-        increment_visit: bool,
-    ) -> Result<Client, AppError> {
-        let existing_clients = self.list_clients(user_id).await?;
-        let norm_name = normalize_name(name);
-        let norm_phone = normalize_phone_digits(phone);
-        let now = now_iso();
-
-        let matched = existing_clients.into_iter().find(|c| {
-            let c_phone = normalize_phone_digits(&c.phone);
-            if norm_phone.len() >= 7 && c_phone.len() >= 7 && c_phone == norm_phone {
-                return true;
-            }
-            normalize_name(&c.name) == norm_name
-        });
-
-        let client = if let Some(existing) = matched {
-            let should_update_last = existing
-                .last_visit_date
-                .as_deref()
-                .map(|d| visit_date >= d)
-                .unwrap_or(true);
-
-            Client {
-                id: existing.id,
-                name: if name.is_empty() {
-                    existing.name
-                } else {
-                    name.to_string()
-                },
-                phone: if phone.is_empty() {
-                    existing.phone
-                } else {
-                    phone.to_string()
-                },
-                notes: existing.notes,
-                visit_count: if increment_visit {
-                    existing.visit_count.saturating_add(1)
-                } else {
-                    existing.visit_count.max(1)
-                },
-                last_visit_date: if should_update_last {
-                    Some(visit_date.to_string())
-                } else {
-                    existing.last_visit_date
-                },
-                last_services: if should_update_last {
-                    Some(services.to_vec())
-                } else {
-                    existing.last_services
-                },
-                created_at: existing.created_at,
-                updated_at: now,
-            }
-        } else {
-            Client {
-                id: Uuid::new_v4().to_string(),
-                name: name.to_string(),
-                phone: phone.to_string(),
-                notes: String::new(),
-                visit_count: 1,
-                last_visit_date: Some(visit_date.to_string()),
-                last_services: Some(services.to_vec()),
-                created_at: now.clone(),
-                updated_at: now,
-            }
-        };
-
-        self.client
-            .put_item()
-            .table_name(&self.table_name)
-            .set_item(Some(client_to_item(user_id, &client)))
-            .send()
-            .await
-            .map_err(|e| AppError::Internal(format!("DynamoDB put_item error: {e}")))?;
-
-        Ok(client)
-    }
 }
 
 #[async_trait]
 impl SalonRepository for DynamoSalonRepository {
-    async fn create_user(
-        &self,
-        username: &str,
-        salon_name: &str,
-        pin_hash: &str,
-    ) -> Result<UserAccount, AppError> {
-        let now = now_iso();
-        let user = UserAccount {
-            id: Uuid::new_v4().to_string(),
-            username: username.to_string(),
-            salon_name: salon_name.to_string(),
-            pin_hash: pin_hash.to_string(),
-            created_at: now.clone(),
-            updated_at: now,
-        };
-
+    async fn create_user(&self, user: &UserAccount) -> Result<(), AppError> {
         let result = self
             .client
             .put_item()
             .table_name(&self.table_name)
-            .set_item(Some(user_to_item(&user)))
+            .set_item(Some(user_to_item(user)))
             .condition_expression("attribute_not_exists(PK)")
             .send()
             .await;
 
         match result {
-            Ok(_) => Ok(user),
+            Ok(_) => Ok(()),
             Err(err) => {
                 if let Some(service_err) = err.as_service_error() {
                     if service_err.is_conditional_check_failed_exception() {
@@ -285,149 +125,39 @@ impl SalonRepository for DynamoSalonRepository {
         Ok(list)
     }
 
-    async fn create_appointment(
-        &self,
-        user_id: &str,
-        input: AppointmentInput,
-    ) -> Result<Appointment, AppError> {
-        let status = input.status.unwrap_or(AppointmentStatus::Pending);
-        if status != AppointmentStatus::Cancelled {
-            let same_day = self
-                .list_appointments(user_id, &input.date, &input.date)
-                .await?;
-            if let Some(conflict) =
-                find_conflicting_appointment(&same_day, &input.date, &input.time, None)
-            {
-                return Err(AppError::Conflict(conflict_error_message(conflict)));
-            }
-        }
-
-        let now = now_iso();
-        let id = Uuid::new_v4().to_string();
-        let client = self
-            .upsert_client_from_appointment(
-                user_id,
-                &input.client_name,
-                &input.client_phone,
-                &input.date,
-                &input.services,
-                true,
-            )
-            .await?;
-
-        let appt = Appointment {
-            id,
-            client_id: Some(client.id),
-            client_name: input.client_name,
-            client_phone: input.client_phone,
-            date: input.date,
-            time: input.time,
-            services: input.services,
-            notes: input.notes,
-            status,
-            created_at: now.clone(),
-            updated_at: now,
-        };
-
-        self.client
-            .put_item()
-            .table_name(&self.table_name)
-            .set_item(Some(appointment_to_item(user_id, &appt)))
-            .send()
-            .await
-            .map_err(|e| AppError::Internal(format!("DynamoDB put_item error: {e}")))?;
-
-        Ok(appt)
-    }
-
-    async fn update_appointment(
+    async fn get_appointment(
         &self,
         user_id: &str,
         id: &str,
-        input: AppointmentInput,
-    ) -> Result<Appointment, AppError> {
-        let existing = self.get_appointment(user_id, id).await?;
-        let next_status = input.status.unwrap_or(existing.status);
-        if next_status != AppointmentStatus::Cancelled {
-            let same_day = self
-                .list_appointments(user_id, &input.date, &input.date)
-                .await?;
-            if let Some(conflict) =
-                find_conflicting_appointment(&same_day, &input.date, &input.time, Some(id))
-            {
-                return Err(AppError::Conflict(conflict_error_message(conflict)));
-            }
-        }
-
-        let client = self
-            .upsert_client_from_appointment(
-                user_id,
-                &input.client_name,
-                &input.client_phone,
-                &input.date,
-                &input.services,
-                false,
-            )
-            .await?;
-
-        let updated = Appointment {
-            id: existing.id,
-            client_id: Some(client.id),
-            client_name: input.client_name,
-            client_phone: input.client_phone,
-            date: input.date,
-            time: input.time,
-            services: input.services,
-            notes: input.notes,
-            status: next_status,
-            created_at: existing.created_at,
-            updated_at: now_iso(),
-        };
-
-        self.client
-            .put_item()
+    ) -> Result<Option<Appointment>, AppError> {
+        let res = self
+            .client
+            .get_item()
             .table_name(&self.table_name)
-            .set_item(Some(appointment_to_item(user_id, &updated)))
+            .key("PK", AttributeValue::S(appt_pk(user_id)))
+            .key("SK", AttributeValue::S(format!("ID#{id}")))
             .send()
             .await
-            .map_err(|e| AppError::Internal(format!("DynamoDB put_item error: {e}")))?;
+            .map_err(|e| AppError::Internal(format!("DynamoDB get_item error: {e}")))?;
 
-        Ok(updated)
+        match res.item() {
+            Some(item) => Ok(Some(item_to_appointment(item)?)),
+            None => Ok(None),
+        }
     }
 
-    async fn update_appointment_status(
-        &self,
-        user_id: &str,
-        id: &str,
-        status: AppointmentStatus,
-    ) -> Result<Appointment, AppError> {
-        let mut appt = self.get_appointment(user_id, id).await?;
-        if appt.status == AppointmentStatus::Cancelled && status != AppointmentStatus::Cancelled {
-            let same_day = self
-                .list_appointments(user_id, &appt.date, &appt.date)
-                .await?;
-            if let Some(conflict) =
-                find_conflicting_appointment(&same_day, &appt.date, &appt.time, Some(id))
-            {
-                return Err(AppError::Conflict(conflict_error_message(conflict)));
-            }
-        }
-        appt.status = status;
-        appt.updated_at = now_iso();
-
+    async fn save_appointment(&self, user_id: &str, appt: &Appointment) -> Result<(), AppError> {
         self.client
             .put_item()
             .table_name(&self.table_name)
-            .set_item(Some(appointment_to_item(user_id, &appt)))
+            .set_item(Some(appointment_to_item(user_id, appt)))
             .send()
             .await
             .map_err(|e| AppError::Internal(format!("DynamoDB put_item error: {e}")))?;
-
-        Ok(appt)
+        Ok(())
     }
 
     async fn delete_appointment(&self, user_id: &str, id: &str) -> Result<(), AppError> {
-        let _ = self.get_appointment(user_id, id).await?;
         self.client
             .delete_item()
             .table_name(&self.table_name)
@@ -454,65 +184,38 @@ impl SalonRepository for DynamoSalonRepository {
         for item in res.items() {
             clients.push(item_to_client(item)?);
         }
-
-        clients.sort_by(|a, b| {
-            b.visit_count
-                .cmp(&a.visit_count)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-        });
         Ok(clients)
     }
 
-    async fn create_client(&self, user_id: &str, input: ClientInput) -> Result<Client, AppError> {
-        let now = now_iso();
-        let client = Client {
-            id: Uuid::new_v4().to_string(),
-            name: input.name,
-            phone: input.phone,
-            notes: input.notes,
-            visit_count: 0,
-            last_visit_date: None,
-            last_services: None,
-            created_at: now.clone(),
-            updated_at: now,
-        };
-
-        self.client
-            .put_item()
+    async fn get_client(&self, user_id: &str, id: &str) -> Result<Option<Client>, AppError> {
+        let res = self
+            .client
+            .get_item()
             .table_name(&self.table_name)
-            .set_item(Some(client_to_item(user_id, &client)))
+            .key("PK", AttributeValue::S(client_pk(user_id)))
+            .key("SK", AttributeValue::S(format!("ID#{id}")))
             .send()
             .await
-            .map_err(|e| AppError::Internal(format!("DynamoDB put_item error: {e}")))?;
+            .map_err(|e| AppError::Internal(format!("DynamoDB get_item error: {e}")))?;
 
-        Ok(client)
+        match res.item() {
+            Some(item) => Ok(Some(item_to_client(item)?)),
+            None => Ok(None),
+        }
     }
 
-    async fn update_client(
-        &self,
-        user_id: &str,
-        id: &str,
-        input: ClientInput,
-    ) -> Result<Client, AppError> {
-        let mut client = self.get_client(user_id, id).await?;
-        client.name = input.name;
-        client.phone = input.phone;
-        client.notes = input.notes;
-        client.updated_at = now_iso();
-
+    async fn save_client(&self, user_id: &str, client: &Client) -> Result<(), AppError> {
         self.client
             .put_item()
             .table_name(&self.table_name)
-            .set_item(Some(client_to_item(user_id, &client)))
+            .set_item(Some(client_to_item(user_id, client)))
             .send()
             .await
             .map_err(|e| AppError::Internal(format!("DynamoDB put_item error: {e}")))?;
-
-        Ok(client)
+        Ok(())
     }
 
     async fn delete_client(&self, user_id: &str, id: &str) -> Result<(), AppError> {
-        let _ = self.get_client(user_id, id).await?;
         self.client
             .delete_item()
             .table_name(&self.table_name)
@@ -523,10 +226,6 @@ impl SalonRepository for DynamoSalonRepository {
             .map_err(|e| AppError::Internal(format!("DynamoDB delete_item error: {e}")))?;
         Ok(())
     }
-}
-
-fn now_iso() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
 fn user_to_item(user: &UserAccount) -> HashMap<String, AttributeValue> {
@@ -620,6 +319,12 @@ fn appointment_to_item(user_id: &str, appt: &Appointment) -> HashMap<String, Att
         ),
     );
     m.insert("notes".into(), AttributeValue::S(appt.notes.clone()));
+    if let Some(duration) = &appt.duration {
+        m.insert("duration".into(), AttributeValue::S(duration.clone()));
+    }
+    if let Some(price) = appt.price {
+        m.insert("price".into(), AttributeValue::N(price.to_string()));
+    }
     m.insert(
         "status".into(),
         AttributeValue::S(appt.status.as_str().to_string()),
@@ -654,7 +359,9 @@ fn item_to_appointment(item: &HashMap<String, AttributeValue>) -> Result<Appoint
         .unwrap_or_default();
 
     let status_str = get_s("status");
-    let status = AppointmentStatus::from_str(&status_str).unwrap_or(AppointmentStatus::Pending);
+    let status = status_str
+        .parse::<AppointmentStatus>()
+        .unwrap_or(AppointmentStatus::Pending);
 
     Ok(Appointment {
         id: get_s("id"),
@@ -664,6 +371,15 @@ fn item_to_appointment(item: &HashMap<String, AttributeValue>) -> Result<Appoint
         date: get_s("date"),
         time: get_s("time"),
         services,
+        duration: item
+            .get("duration")
+            .and_then(|v| v.as_s().ok())
+            .cloned()
+            .filter(|d| !d.trim().is_empty()),
+        price: item
+            .get("price")
+            .and_then(|v| v.as_n().ok())
+            .and_then(|n| n.parse::<u64>().ok()),
         notes: get_s("notes"),
         status,
         created_at: get_s("createdAt"),

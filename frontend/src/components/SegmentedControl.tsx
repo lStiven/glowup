@@ -1,45 +1,44 @@
-import { motion } from 'framer-motion';
 import { ViewMode } from '../types';
 
 interface SegmentedControlProps {
   value: ViewMode;
   onChange: (mode: ViewMode) => void;
+  hideMonth?: boolean;
 }
 
-const OPTIONS: { value: ViewMode; label: string }[] = [
-  { value: 'day', label: 'Día' },
-  { value: 'week', label: 'Semana' },
-  { value: 'month', label: 'Mes' },
+const OPTIONS: { id: ViewMode; label: string }[] = [
+  { id: 'day', label: 'Día' },
+  { id: 'week', label: 'Semana' },
+  { id: 'month', label: 'Mes' },
 ];
 
-export function SegmentedControl({ value, onChange }: SegmentedControlProps) {
+export function SegmentedControl({ value, onChange, hideMonth = false }: SegmentedControlProps) {
+  const visible = hideMonth ? OPTIONS.filter((o) => o.id !== 'month') : OPTIONS;
+
   return (
     <div
       role="tablist"
       aria-label="Vista de agenda"
-      className="grid grid-cols-3 p-1 rounded-2xl bg-[#F2EBFA] border border-[#E3D6F3]"
+      className={`p-1 rounded-[14px] grid gap-1 ${hideMonth ? 'grid-cols-2 max-w-[260px]' : 'grid-cols-3'}`}
+      style={{ backgroundColor: 'var(--bg-subtle)' }}
     >
-      {OPTIONS.map((opt) => {
-        const active = value === opt.value;
+      {visible.map((opt) => {
+        const active = value === opt.id;
         return (
           <button
-            key={opt.value}
-            role="tab"
+            key={opt.id}
             type="button"
+            role="tab"
             aria-selected={active}
-            onClick={() => onChange(opt.value)}
-            className={`relative min-h-[44px] rounded-xl text-[15px] font-semibold transition-colors cursor-pointer ${
-              active ? 'text-[#24172D]' : 'text-[#665574]'
-            }`}
+            onClick={() => onChange(opt.id)}
+            className="min-h-[48px] rounded-[11px] text-[15px] font-semibold cursor-pointer transition-all"
+            style={{
+              backgroundColor: active ? 'var(--bg-surface)' : 'transparent',
+              color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+              boxShadow: active ? 'var(--card-shadow)' : 'none',
+            }}
           >
-            {active && (
-              <motion.span
-                layoutId="agenda-view-pill"
-                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                className="absolute inset-0 rounded-xl bg-white shadow-pearl border border-[#EAE1F5]"
-              />
-            )}
-            <span className="relative z-10">{opt.label}</span>
+            {opt.label}
           </button>
         );
       })}

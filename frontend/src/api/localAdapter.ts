@@ -425,7 +425,7 @@ export function createLocalAdapter(): SalonApi {
       const multi = readMultiStore();
       const store = getUserStore(multi, userId);
       const status = input.status ?? 'pending';
-      if (status !== 'cancelled') {
+      if (!input.allowOverlap && status !== 'cancelled') {
         const conflict = findConflictingAppointment(store.appointments, input.date, input.time);
         if (conflict) {
           throw new Error(formatConflictMessage(conflict));
@@ -448,6 +448,8 @@ export function createLocalAdapter(): SalonApi {
         date: input.date,
         time: input.time,
         services: input.services,
+        duration: input.duration?.trim() || undefined,
+        price: typeof input.price === 'number' && input.price >= 0 ? input.price : undefined,
         notes: (input.notes ?? '').trim(),
         status,
         createdAt: now,
@@ -467,7 +469,7 @@ export function createLocalAdapter(): SalonApi {
         throw new Error('No se encontró la cita.');
       }
       const nextStatus = input.status ?? store.appointments[idx].status;
-      if (nextStatus !== 'cancelled') {
+      if (!input.allowOverlap && nextStatus !== 'cancelled') {
         const conflict = findConflictingAppointment(store.appointments, input.date, input.time, id);
         if (conflict) {
           throw new Error(formatConflictMessage(conflict));
@@ -489,6 +491,8 @@ export function createLocalAdapter(): SalonApi {
         date: input.date,
         time: input.time,
         services: input.services,
+        duration: input.duration?.trim() || undefined,
+        price: typeof input.price === 'number' && input.price >= 0 ? input.price : undefined,
         notes: (input.notes ?? '').trim(),
         status: nextStatus,
         updatedAt: new Date().toISOString(),
@@ -570,7 +574,7 @@ export function createLocalAdapter(): SalonApi {
       const store = getUserStore(multi, userId);
       const idx = store.clients.findIndex((c) => c.id === id);
       if (idx === -1) {
-        throw new Error('No se encontró la clienta.');
+        throw new Error('No se encontró el cliente.');
       }
       store.clients[idx] = {
         ...store.clients[idx],

@@ -18,13 +18,17 @@ impl AppointmentStatus {
             AppointmentStatus::Cancelled => "cancelled",
         }
     }
+}
 
-    pub fn from_str(value: &str) -> Option<Self> {
+impl std::str::FromStr for AppointmentStatus {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "pending" => Some(AppointmentStatus::Pending),
-            "completed" => Some(AppointmentStatus::Completed),
-            "cancelled" => Some(AppointmentStatus::Cancelled),
-            _ => None,
+            "pending" => Ok(AppointmentStatus::Pending),
+            "completed" => Ok(AppointmentStatus::Completed),
+            "cancelled" => Ok(AppointmentStatus::Cancelled),
+            _ => Err(()),
         }
     }
 }
@@ -40,6 +44,10 @@ pub struct Appointment {
     pub date: String,
     pub time: String,
     pub services: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price: Option<u64>,
     pub notes: String,
     pub status: AppointmentStatus,
     pub created_at: String,
@@ -57,9 +65,15 @@ pub struct AppointmentInput {
     #[serde(default)]
     pub services: Vec<String>,
     #[serde(default)]
+    pub duration: Option<String>,
+    #[serde(default)]
+    pub price: Option<u64>,
+    #[serde(default)]
     pub notes: String,
     #[serde(default)]
     pub status: Option<AppointmentStatus>,
+    #[serde(default)]
+    pub allow_overlap: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -237,7 +251,7 @@ pub fn validate_appointment_input(input: AppointmentInput) -> Result<Appointment
     let client_name = input.client_name.trim().to_string();
     if client_name.is_empty() {
         return Err(AppError::Validation(
-            "El nombre de la clienta es obligatorio.".to_string(),
+            "El nombre del cliente es obligatorio.".to_string(),
         ));
     }
 
@@ -261,11 +275,11 @@ pub fn validate_appointment_input(input: AppointmentInput) -> Result<Appointment
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();
-    if services.is_empty() {
-        return Err(AppError::Validation(
-            "Selecciona al menos un tipo de trabajo.".to_string(),
-        ));
-    }
+
+    let duration = input
+        .duration
+        .map(|d| d.trim().to_string())
+        .filter(|d| !d.is_empty());
 
     Ok(AppointmentInput {
         client_name,
@@ -273,8 +287,11 @@ pub fn validate_appointment_input(input: AppointmentInput) -> Result<Appointment
         date,
         time,
         services,
+        duration,
+        price: input.price,
         notes: input.notes.trim().to_string(),
         status: input.status,
+        allow_overlap: input.allow_overlap,
     })
 }
 
@@ -283,7 +300,7 @@ pub fn validate_client_input(input: ClientInput) -> Result<ClientInput, AppError
     let name = input.name.trim().to_string();
     if name.is_empty() {
         return Err(AppError::Validation(
-            "El nombre de la clienta es obligatorio.".to_string(),
+            "El nombre del cliente es obligatorio.".to_string(),
         ));
     }
     Ok(ClientInput {

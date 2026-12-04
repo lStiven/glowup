@@ -1,24 +1,45 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { CheckCircle2 } from 'lucide-react';
 
 interface ToastProps {
   message: string | null;
+  hasMobileCtaBar?: boolean;
+  onUndo?: () => void;
 }
 
-export function Toast({ message }: ToastProps) {
+export function Toast({ message, hasMobileCtaBar = false, onUndo }: ToastProps) {
   return (
     <AnimatePresence>
       {message && (
         <motion.div
-          initial={{ opacity: 0, y: -16, scale: 0.96 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -12, scale: 0.96 }}
-          className="fixed top-4 inset-x-0 z-50 flex justify-center px-4 pointer-events-none safe-top"
+          role="status"
+          aria-live="polite"
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 16 }}
+          transition={{ duration: 0.18 }}
+          className={`fixed ${
+            hasMobileCtaBar ? 'bottom-[152px] lg:bottom-6' : 'bottom-[84px] lg:bottom-6'
+          } left-4 right-4 lg:left-auto lg:right-6 lg:min-w-[320px] lg:max-w-[420px] z-50 rounded-[16px] px-4 py-3 flex items-center justify-between gap-3`}
+          style={{
+            backgroundColor: 'var(--text-primary)',
+            color: 'var(--bg-surface)',
+            boxShadow: 'var(--elevated-shadow)',
+          }}
         >
-          <div className="bg-[#24172D] text-white text-[14px] font-semibold px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-[#C6AEE8]" />
-            <span>{message}</span>
-          </div>
+          <span className="text-[15px] font-medium leading-snug">{message}</span>
+          {onUndo && (
+            <button
+              type="button"
+              onClick={onUndo}
+              className="min-h-[48px] px-3.5 rounded-[10px] text-[14px] font-bold shrink-0 cursor-pointer transition-opacity hover:opacity-90"
+              style={{
+                backgroundColor: 'var(--accent)',
+                color: 'var(--accent-on)',
+              }}
+            >
+              Deshacer
+            </button>
+          )}
         </motion.div>
       )}
     </AnimatePresence>

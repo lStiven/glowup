@@ -24,6 +24,7 @@
   "customizations": {
     "vscode": {
       "extensions": [
+        "Google.google-antigravity",
         "rust-lang.rust-analyzer",
         "tamasfe.even-better-toml",
         "bradlc.vscode-tailwindcss",

@@ -129,10 +129,10 @@ export function splitTime12h(time24: string): { main: string; period: string } {
   const h = Number(hStr);
   const m = Number(mStr);
   if (Number.isNaN(h) || Number.isNaN(m)) return { main: time24, period: '' };
-  const period = h >= 12 ? 'PM' : 'AM';
+  const period = h >= 12 ? 'p. m.' : 'a. m.';
   const hour12 = h % 12 === 0 ? 12 : h % 12;
   return {
-    main: `${hour12}:${String(m).padStart(2, '0')}`,
+    main: `${String(hour12).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
     period,
   };
 }

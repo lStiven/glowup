@@ -2,7 +2,11 @@ export type AppointmentStatus = 'pending' | 'completed' | 'cancelled';
 
 export type ViewMode = 'day' | 'week' | 'month';
 
-export type NavTab = 'agenda' | 'clients';
+export type NavTab = 'agenda' | 'clients' | 'income' | 'settings';
+
+export type ThemeMode = 'light' | 'dark' | 'system';
+
+export type AccentPreset = 'ciruela' | 'rosa' | 'lavanda' | 'salvia' | 'terracota';
 
 export interface Appointment {
   id: string;
@@ -12,6 +16,8 @@ export interface Appointment {
   date: string; // YYYY-MM-DD
   time: string; // HH:MM (24h)
   services: string[];
+  duration?: string;
+  price?: number;
   notes: string;
   status: AppointmentStatus;
   createdAt: string;
@@ -24,8 +30,11 @@ export interface AppointmentInput {
   date: string;
   time: string;
   services: string[];
+  duration?: string;
+  price?: number;
   notes?: string;
   status?: AppointmentStatus;
+  allowOverlap?: boolean;
 }
 
 export interface Client {

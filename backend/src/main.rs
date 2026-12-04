@@ -1,16 +1,12 @@
-mod auth;
-mod handler;
-mod models;
-mod repo;
-
 use std::env;
 use std::sync::Arc;
 
 use aws_sdk_dynamodb::Client as DynamoClient;
 use lambda_http::{run, service_fn, Error};
 
-use crate::handler::{route_request, HandlerConfig};
-use crate::repo::DynamoSalonRepository;
+use mi_agenda_backend::handler::{route_request, HandlerConfig};
+use mi_agenda_backend::repo::DynamoSalonRepository;
+use mi_agenda_backend::services::SalonService;
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
@@ -26,16 +22,18 @@ async fn main() -> Result<(), Error> {
 
     let aws_cfg = aws_config::load_from_env().await;
     let dynamo = DynamoClient::new(&aws_cfg);
-    let repo = Arc::new(DynamoSalonRepository::new(dynamo, table_name));
+    let service = Arc::new(SalonService::new(DynamoSalonRepository::new(
+        dynamo, table_name,
+    )));
     let config = Arc::new(HandlerConfig {
         token_secret,
         allowed_origin,
     });
 
     run(service_fn(move |req| {
-        let repo = Arc::clone(&repo);
+        let service = Arc::clone(&service);
         let config = Arc::clone(&config);
-        async move { Ok::<_, Error>(route_request(req, repo.as_ref(), config.as_ref()).await) }
+        async move { Ok::<_, Error>(route_request(req, service.as_ref(), config.as_ref()).await) }
     }))
     .await
 }

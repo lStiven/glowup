@@ -1,20 +1,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { CalendarDays, Plus, Smartphone, Sparkles, Users } from 'lucide-react';
+import {
+  CalendarDays,
+  Plus,
+  Search,
+  Settings,
+  Sparkles,
+  Users,
+  Wallet,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { api } from './api/client';
 import { UnauthorizedError } from './api/httpAdapter';
+import { AppointmentCard } from './components/AppointmentCard';
 import { AppointmentDetailSheet } from './components/AppointmentDetailSheet';
 import { AppointmentFormSheet } from './components/AppointmentFormSheet';
 import { BottomNav } from './components/BottomNav';
 import { ClientsView } from './components/ClientsView';
 import { DayView } from './components/DayView';
+import { IncomeView } from './components/IncomeView';
 import { InstallGuideModal } from './components/InstallGuideModal';
 import { MonthView } from './components/MonthView';
 import { PinLockScreen } from './components/PinLockScreen';
 import { SegmentedControl } from './components/SegmentedControl';
+import { SettingsView } from './components/SettingsView';
 import { Toast } from './components/Toast';
 import { WeekView } from './components/WeekView';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider, useTheme } from './context/ThemeContext';
 import {
   Appointment,
   AppointmentInput,
@@ -24,10 +37,20 @@ import {
   NavTab,
   ViewMode,
 } from './types';
-import { addMonthsISO, getTodayISO } from './utils/dates';
+import { addDaysISO, addMonthsISO, formatLongDateES, getTodayISO } from './utils/dates';
+
+function normalizeSearch(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
 
 function AgendaShell() {
   const { user, isAuthenticated, isDemoMode, login, register, logout } = useAuth();
+  const { salonNameOverride } = useTheme();
+
   const [activeTab, setActiveTab] = useState<NavTab>('agenda');
   const [viewMode, setViewMode] = useState<ViewMode>('day');
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayISO());
@@ -36,36 +59,79 @@ function AgendaShell() {
   const [clients, setClients] = useState<Client[]>([]);
   const [loadingData, setLoadingData] = useState(false);
 
-  const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null);
+  const [selectedAppointmentId, setSelectedAppointmentId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingAppointment, setEditingAppointment] = useState<Appointment | null>(null);
   const [formDefaultDate, setFormDefaultDate] = useState<string>(() => getTodayISO());
   const [prefillClient, setPrefillClient] = useState<Client | null>(null);
+  const [prefillService, setPrefillService] = useState<string | undefined>(undefined);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [guideOpen, setGuideOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : false
+  );
+
+  const [toast, setToast] = useState<{ message: string; undoAction?: () => Promise<void> } | null>(
+    null
+  );
   const toastTimerRef = useRef<number | null>(null);
 
-  const salonName = (user?.salonName || import.meta.env.VITE_SALON_NAME || 'Mi Agenda').trim();
+  const accountSalonName = (user?.salonName || import.meta.env.VITE_SALON_NAME || 'Mi Agenda').trim();
+  const displaySalonName = (salonNameOverride || accountSalonName).trim() || 'Mi Agenda';
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    const goOffline = () => setIsOffline(true);
+    const goOnline = () => setIsOffline(false);
+    window.addEventListener('offline', goOffline);
+    window.addEventListener('online', goOnline);
+    return () => {
+      window.removeEventListener('offline', goOffline);
+      window.removeEventListener('online', goOnline);
+    };
+  }, []);
 
   const handleLogout = useCallback(() => {
     setAppointments([]);
     setClients([]);
-    setSelectedAppointment(null);
+    setSelectedAppointmentId(null);
     setFormOpen(false);
     logout();
   }, [logout]);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
-  }, []);
+  const showToast = useCallback(
+    (message: string, undoAction?: () => Promise<void>, durationMs = 3200) => {
+      setToast({ message, undoAction });
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => setToast(null), durationMs);
+    },
+    []
+  );
 
   const rangeBounds = useMemo(() => {
-    // Load 2 months before and 3 months after selectedDate so switching day/week/month feels instant
+    const today = getTodayISO();
+    const selFrom = addMonthsISO(selectedDate, -2);
+    const selTo = addMonthsISO(selectedDate, 3);
+    const curFrom = addMonthsISO(today, -1);
+    const curTo = addMonthsISO(today, 1);
     return {
-      from: addMonthsISO(selectedDate, -2),
-      to: addMonthsISO(selectedDate, 3),
+      from: selFrom < curFrom ? selFrom : curFrom,
+      to: selTo > curTo ? selTo : curTo,
     };
   }, [selectedDate]);
 
@@ -94,9 +160,30 @@ function AgendaShell() {
     void loadAll();
   }, [loadAll]);
 
-  const openCreateForm = (dateForForm: string, client?: Client) => {
+  const selectedAppointment = useMemo(
+    () =>
+      appointments.find((a) => a.id === selectedAppointmentId && a.status !== 'cancelled') ?? null,
+    [appointments, selectedAppointmentId]
+  );
+
+  const searchResults = useMemo(() => {
+    const q = normalizeSearch(searchQuery);
+    if (!q) return [];
+    return appointments
+      .filter((a) => {
+        if (a.status === 'cancelled') return false;
+        return (
+          normalizeSearch(a.clientName).includes(q) ||
+          normalizeSearch(a.services.join(' ')).includes(q)
+        );
+      })
+      .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+  }, [appointments, searchQuery]);
+
+  const openCreateForm = (dateForForm: string, client?: Client, service?: string) => {
     setEditingAppointment(null);
     setPrefillClient(client ?? null);
+    setPrefillService(service);
     setFormDefaultDate(dateForForm);
     setFormOpen(true);
   };
@@ -104,8 +191,28 @@ function AgendaShell() {
   const openEditForm = (appointment: Appointment) => {
     setEditingAppointment(appointment);
     setPrefillClient(null);
+    setPrefillService(undefined);
     setFormDefaultDate(appointment.date);
     setFormOpen(true);
+  };
+
+  const handleRebook = (appointment: Appointment) => {
+    const matchedClient =
+      clients.find((c) => c.id === appointment.clientId) ?? {
+        id: appointment.clientId ?? '',
+        name: appointment.clientName,
+        phone: appointment.clientPhone,
+        notes: '',
+        visitCount: 1,
+        createdAt: '',
+        updatedAt: '',
+      };
+    setSelectedAppointmentId(null);
+    openCreateForm(
+      addDaysISO(appointment.date, 7),
+      matchedClient,
+      appointment.services.join(', ')
+    );
   };
 
   const handleSaveAppointment = async (input: AppointmentInput, existingId?: string) => {
@@ -115,7 +222,7 @@ function AgendaShell() {
         showToast('Cita actualizada');
       } else {
         await api.createAppointment(input);
-        showToast('Cita guardada');
+        showToast(`Cita guardada para ${input.clientName}`);
       }
       setSelectedDate(input.date);
       await loadAll();
@@ -130,27 +237,42 @@ function AgendaShell() {
   const handleStatusChange = async (id: string, status: AppointmentStatus) => {
     try {
       await api.updateAppointmentStatus(id, status);
-      showToast(status === 'completed' ? 'Cita marcada como lista' : 'Cita reactivada');
+      showToast(status === 'completed' ? 'Cita marcada como realizada' : 'Cita marcada como pendiente');
       await loadAll();
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         handleLogout();
       } else {
-        showToast('Error al actualizar el estado');
+        showToast('No se pudo actualizar el estado');
       }
     }
   };
 
-  const handleDeleteAppointment = async (id: string) => {
+  const handleCancelAppointment = async (appointment: Appointment) => {
+    const previousStatus = appointment.status;
     try {
-      await api.deleteAppointment(id);
-      showToast('Cita eliminada');
+      await api.updateAppointmentStatus(appointment.id, 'cancelled');
+      setSelectedAppointmentId(null);
       await loadAll();
+      showToast(
+        'Cita cancelada · El cliente sigue guardado',
+        async () => {
+          setToast(null);
+          try {
+            await api.updateAppointmentStatus(appointment.id, previousStatus);
+            await loadAll();
+            showToast('Cita restaurada');
+          } catch {
+            showToast('No se pudo deshacer la cancelación');
+          }
+        },
+        5500
+      );
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         handleLogout();
       } else {
-        showToast('No se pudo eliminar la cita');
+        showToast('No se pudo cancelar la cita');
       }
     }
   };
@@ -158,13 +280,13 @@ function AgendaShell() {
   const handleCreateClient = async (input: ClientInput) => {
     try {
       await api.createClient(input);
-      showToast('Clienta guardada');
+      showToast('Cliente guardado');
       await loadAll();
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         handleLogout();
       } else {
-        showToast('No se pudo guardar la clienta');
+        showToast('No se pudo guardar el cliente');
       }
     }
   };
@@ -172,199 +294,439 @@ function AgendaShell() {
   const handleDeleteClient = async (id: string) => {
     try {
       await api.deleteClient(id);
-      showToast('Clienta eliminada');
+      showToast('Cliente eliminado');
       await loadAll();
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         handleLogout();
       } else {
-        showToast('No se pudo eliminar la clienta');
+        showToast('No se pudo eliminar el cliente');
       }
     }
   };
 
   if (!isAuthenticated || !user) {
-    return (
-      <PinLockScreen
-        isDemoMode={isDemoMode}
-        onLogin={login}
-        onRegister={register}
-      />
-    );
+    return <PinLockScreen isDemoMode={isDemoMode} onLogin={login} onRegister={register} />;
   }
 
-  return (
-    <div className="min-h-dvh pb-28 lg:pb-12">
-      <Toast message={toast} />
+  const renderMainSection = () => {
+    if (activeTab === 'clients') {
+      return (
+        <ClientsView
+          clients={clients}
+          appointments={appointments}
+          onCreateClient={handleCreateClient}
+          onDeleteClient={handleDeleteClient}
+          onBookForClient={(client) => {
+            setActiveTab('agenda');
+            openCreateForm(selectedDate, client);
+          }}
+        />
+      );
+    }
 
-      {/* Top header */}
-      <header className="sticky top-0 z-30 bg-[#FAF8FC]/88 backdrop-blur-lg border-b border-[#EAE1F5]/70 safe-top">
-        <div className="max-w-md md:max-w-3xl lg:max-w-6xl mx-auto px-4 md:px-6 pt-2.5 pb-3 space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-[#F2EBFA] border border-[#DFD2F2] text-[#5B3272] flex items-center justify-center shrink-0">
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="font-display text-[22px] font-semibold text-[#24172D] leading-tight truncate">
-                  {salonName}
-                </h1>
-                <p className="text-[12px] font-medium text-[#665574] truncate">
-                  @{user.username} · {isDemoMode ? 'Modo demo' : 'En la nube'}
-                  {loadingData ? ' · Actualizando...' : ''}
-                </p>
-              </div>
-            </div>
+    if (activeTab === 'income') {
+      return (
+        <IncomeView
+          appointments={appointments}
+          onSelectAppointment={(appt) => setSelectedAppointmentId(appt.id)}
+        />
+      );
+    }
 
-            {/* Desktop inline navigation */}
-            <nav
-              aria-label="Navegación de escritorio"
-              className="hidden lg:flex items-center gap-2"
-            >
-              <button
-                type="button"
-                onClick={() => setActiveTab('agenda')}
-                className={`min-h-[44px] px-4 rounded-2xl font-bold text-[14px] inline-flex items-center gap-2 cursor-pointer transition-colors ${
-                  activeTab === 'agenda'
-                    ? 'bg-[#F2EBFA] text-[#5B3272] border border-[#DFD2F2]'
-                    : 'text-[#665574] hover:bg-white border border-transparent'
-                }`}
-              >
-                <CalendarDays className="w-4 h-4" />
-                Agenda
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('clients')}
-                className={`min-h-[44px] px-4 rounded-2xl font-bold text-[14px] inline-flex items-center gap-2 cursor-pointer transition-colors ${
-                  activeTab === 'clients'
-                    ? 'bg-[#F2EBFA] text-[#5B3272] border border-[#DFD2F2]'
-                    : 'text-[#665574] hover:bg-white border border-transparent'
-                }`}
-              >
-                <Users className="w-4 h-4" />
-                Clientas
-              </button>
-              <button
-                type="button"
-                onClick={() => openCreateForm(selectedDate)}
-                className="min-h-[44px] px-5 rounded-2xl bg-[#5B3272] hover:bg-[#452459] text-white font-bold text-[14px] shadow-pearl inline-flex items-center gap-1.5 cursor-pointer transition-colors ml-1"
-              >
-                <Plus className="w-4 h-4" strokeWidth={2.5} />
-                Nueva cita
-              </button>
-            </nav>
+    if (activeTab === 'settings') {
+      return (
+        <SettingsView
+          accountSalonName={accountSalonName}
+          username={user.username}
+          isDemoMode={isDemoMode}
+          onOpenInstallGuide={() => setGuideOpen(true)}
+          onLogout={handleLogout}
+        />
+      );
+    }
 
+    // Agenda tab
+    if (searchOpen) {
+      return (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <input
+              type="search"
+              autoFocus
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar por nombre o trabajo..."
+              className="g-input flex-1 rounded-[14px] px-4"
+            />
             <button
               type="button"
-              onClick={() => setGuideOpen(true)}
-              aria-label="Cómo instalar en iPhone y opciones"
-              className="w-11 h-11 rounded-2xl bg-white border border-[#EAE1F5] text-[#5B3272] shadow-pearl flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform"
+              onClick={() => {
+                setSearchOpen(false);
+                setSearchQuery('');
+              }}
+              className="g-btn-secondary px-4 rounded-[14px] text-[15px] cursor-pointer"
             >
-              <Smartphone className="w-5 h-5" />
+              Cerrar
             </button>
           </div>
 
-          {activeTab === 'agenda' && (
-            <div className="md:max-w-sm">
-              <SegmentedControl value={viewMode} onChange={setViewMode} />
-            </div>
+          {searchQuery.trim() ? (
+            searchResults.length > 0 ? (
+              <div className="space-y-3">
+                {searchResults.map((appt) => (
+                  <div key={appt.id} className="space-y-1">
+                    <div
+                      className="text-[13px] font-semibold px-1"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {formatLongDateES(appt.date)}
+                    </div>
+                    <AppointmentCard
+                      appointment={appt}
+                      selected={selectedAppointmentId === appt.id}
+                      onSelect={(a) => setSelectedAppointmentId(a.id)}
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div
+                className="g-card rounded-[20px] p-6 text-center text-[15px]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                No encontramos citas con «{searchQuery}».
+              </div>
+            )
+          ) : (
+            <p className="text-[15px] text-center py-6" style={{ color: 'var(--text-muted)' }}>
+              Escribe el nombre de un cliente o un servicio.
+            </p>
           )}
+        </div>
+      );
+    }
+
+    const effectiveViewMode = isDesktop && viewMode === 'month' ? 'day' : viewMode;
+
+    return (
+      <div className="space-y-4">
+        <div className="lg:hidden">
+          <SegmentedControl value={viewMode} onChange={setViewMode} />
+        </div>
+        <div className="hidden lg:block">
+          <SegmentedControl
+            value={effectiveViewMode}
+            onChange={setViewMode}
+            hideMonth
+          />
+        </div>
+
+        {effectiveViewMode === 'day' && (
+          <DayView
+            selectedDate={selectedDate}
+            appointments={appointments}
+            selectedAppointmentId={selectedAppointmentId}
+            loading={loadingData}
+            onChangeDate={setSelectedDate}
+            onSelectAppointment={(a) => setSelectedAppointmentId(a.id)}
+            onCreateAppointment={(d) => openCreateForm(d)}
+          />
+        )}
+
+        {effectiveViewMode === 'week' && (
+          <WeekView
+            selectedDate={selectedDate}
+            appointments={appointments}
+            selectedAppointmentId={selectedAppointmentId}
+            onChangeDate={setSelectedDate}
+            onSelectAppointment={(a) => setSelectedAppointmentId(a.id)}
+            onOpenDay={(d) => {
+              setSelectedDate(d);
+              setViewMode('day');
+            }}
+          />
+        )}
+
+        {effectiveViewMode === 'month' && (
+          <MonthView
+            selectedDate={selectedDate}
+            appointments={appointments}
+            selectedAppointmentId={selectedAppointmentId}
+            onChangeDate={setSelectedDate}
+            onSelectAppointment={(a) => setSelectedAppointmentId(a.id)}
+          />
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      className="h-dvh flex flex-col overflow-hidden"
+      style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
+    >
+      {/* Offline banner */}
+      {isOffline && (
+        <div
+          role="status"
+          className="shrink-0 px-4 py-2 text-[13px] font-semibold flex items-center justify-center gap-2 border-b"
+          style={{
+            backgroundColor: 'var(--warning-bg)',
+            color: 'var(--warning-text)',
+            borderColor: 'var(--warning-border)',
+          }}
+        >
+          <WifiOff className="w-4 h-4 shrink-0" />
+          <span>Sin internet · Tus cambios se sincronizarán al volver la conexión</span>
+        </div>
+      )}
+
+      {/* Mobile Header */}
+      <header
+        className="lg:hidden shrink-0 px-4 py-3 safe-top flex items-center justify-between gap-2 border-b"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        <div className="min-w-0">
+          <div
+            className="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1"
+            style={{ color: 'var(--accent)' }}
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>GlowUp</span>
+          </div>
+          <h1 className="font-display text-[20px] font-semibold leading-tight truncate">
+            {displaySalonName}
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {activeTab === 'agenda' && (
+            <button
+              type="button"
+              aria-label="Buscar citas"
+              onClick={() => setSearchOpen((prev) => !prev)}
+              className="w-12 h-12 rounded-full flex items-center justify-center cursor-pointer"
+              style={{
+                backgroundColor: searchOpen ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                color: searchOpen ? 'var(--accent)' : 'var(--text-primary)',
+              }}
+            >
+              {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Configuración"
+            onClick={() => setActiveTab(activeTab === 'settings' ? 'agenda' : 'settings')}
+            className="w-12 h-12 rounded-full flex items-center justify-center cursor-pointer"
+            style={{
+              backgroundColor: activeTab === 'settings' ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+              color: activeTab === 'settings' ? 'var(--accent)' : 'var(--text-primary)',
+            }}
+          >
+            <Settings className="w-5 h-5" />
+          </button>
         </div>
       </header>
 
-      {/* Main content */}
-      <main className="max-w-md md:max-w-3xl lg:max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-6">
-        <AnimatePresence mode="wait">
-          {activeTab === 'agenda' ? (
-            <motion.div
-              key={`agenda-${viewMode}`}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.2 }}
-            >
-              {viewMode === 'day' && (
-                <DayView
-                  selectedDate={selectedDate}
-                  onSelectDate={setSelectedDate}
-                  appointments={appointments}
-                  onSelectAppointment={setSelectedAppointment}
-                  onQuickCreate={(d) => openCreateForm(d)}
-                />
-              )}
-              {viewMode === 'week' && (
-                <WeekView
-                  selectedDate={selectedDate}
-                  onSelectDate={(d) => {
-                    setSelectedDate(d);
-                  }}
-                  appointments={appointments}
-                  onSelectAppointment={setSelectedAppointment}
-                  onQuickCreate={(d) => openCreateForm(d)}
-                />
-              )}
-              {viewMode === 'month' && (
-                <MonthView
-                  selectedDate={selectedDate}
-                  onSelectDate={setSelectedDate}
-                  appointments={appointments}
-                  onSelectAppointment={setSelectedAppointment}
-                  onQuickCreate={(d) => openCreateForm(d)}
-                />
-              )}
-            </motion.div>
-          ) : (
-            <motion.div
-              key="clients-tab"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.2 }}
-            >
-              <ClientsView
-                clients={clients}
-                onBookForClient={(client) => {
-                  setActiveTab('agenda');
-                  openCreateForm(selectedDate, client);
-                }}
-                onCreateClient={handleCreateClient}
-                onDeleteClient={handleDeleteClient}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </main>
+      {/* Main Responsive Container */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        {/* Desktop Left Sidebar */}
+        <aside
+          className="hidden lg:flex w-[250px] shrink-0 p-4 flex-col justify-between border-r"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div className="space-y-5">
+            <div className="px-2">
+              <div
+                className="inline-flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-wider"
+                style={{ color: 'var(--accent)' }}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>GlowUp</span>
+              </div>
+              <div className="font-display text-[21px] font-semibold leading-tight mt-0.5 truncate">
+                {displaySalonName}
+              </div>
+            </div>
 
-      {/* Bottom Navigation */}
+            <button
+              type="button"
+              onClick={() => openCreateForm(selectedDate)}
+              className="g-btn-primary w-full rounded-[14px] flex items-center justify-center gap-2 text-[16px] cursor-pointer"
+            >
+              <Plus className="w-5 h-5" />
+              <span>Nueva cita</span>
+            </button>
+
+            <nav aria-label="Menú principal" className="space-y-1.5">
+              {(
+                [
+                  ['agenda', 'Agenda', CalendarDays],
+                  ['clients', 'Clientes', Users],
+                  ['income', 'Ingresos', Wallet],
+                ] as const
+              ).map(([id, label, Icon]) => {
+                const active = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(id);
+                      setSearchOpen(false);
+                    }}
+                    className="w-full min-h-[48px] px-3.5 rounded-[14px] flex items-center gap-3 text-[16px] font-semibold cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
+                      color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    <Icon className="w-5 h-5" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className="w-full min-h-[48px] px-3.5 rounded-[14px] flex items-center gap-3 text-[15px] font-semibold cursor-pointer transition-colors"
+            style={{
+              backgroundColor: activeTab === 'settings' ? 'var(--accent-soft)' : 'transparent',
+              color: activeTab === 'settings' ? 'var(--accent)' : 'var(--text-secondary)',
+            }}
+          >
+            <Settings className="w-5 h-5" />
+            <span>Configuración</span>
+          </button>
+        </aside>
+
+        {/* Center Scrollable Content */}
+        <main className="flex-1 min-h-0 overflow-y-auto p-4 lg:p-6">
+          <div className="max-w-[660px] mx-auto space-y-4">
+            <div className="hidden lg:flex items-center justify-between">
+              <h2 className="font-display text-[24px] font-semibold">
+                {activeTab === 'agenda'
+                  ? 'Agenda'
+                  : activeTab === 'clients'
+                    ? 'Clientes'
+                    : activeTab === 'income'
+                      ? 'Ingresos'
+                      : 'Configuración'}
+              </h2>
+              {activeTab === 'agenda' && (
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen((prev) => !prev)}
+                  className="g-btn-secondary px-4 rounded-[12px] inline-flex items-center gap-2 text-[14px] cursor-pointer"
+                >
+                  <Search className="w-4 h-4" />
+                  <span>{searchOpen ? 'Cerrar búsqueda' : 'Buscar'}</span>
+                </button>
+              )}
+            </div>
+
+            {renderMainSection()}
+          </div>
+        </main>
+
+        {/* Desktop Right Contextual Panel (Calendar or Appointment Detail) */}
+        <aside
+          className="hidden lg:block w-[350px] shrink-0 p-5 border-l overflow-y-auto"
+          style={{
+            backgroundColor: 'var(--bg-canvas)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          {selectedAppointment ? (
+            <AppointmentDetailSheet
+              appointment={selectedAppointment}
+              inline
+              onClose={() => setSelectedAppointmentId(null)}
+              onEdit={openEditForm}
+              onRebook={handleRebook}
+              onStatusChange={handleStatusChange}
+              onCancelAppointment={handleCancelAppointment}
+            />
+          ) : (
+            <MonthView
+              selectedDate={selectedDate}
+              appointments={appointments}
+              selectedAppointmentId={selectedAppointmentId}
+              compact
+              onChangeDate={(d) => {
+                setSelectedDate(d);
+                if (activeTab !== 'agenda') setActiveTab('agenda');
+              }}
+              onSelectAppointment={(a) => setSelectedAppointmentId(a.id)}
+            />
+          )}
+        </aside>
+      </div>
+
+      {/* Mobile Dedicated Non-Overlapping CTA Bar (+ Nueva cita) */}
+      {activeTab === 'agenda' && !searchOpen && (
+        <div
+          className="lg:hidden shrink-0 px-4 py-2.5 border-t"
+          style={{
+            backgroundColor: 'var(--bg-canvas)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => openCreateForm(selectedDate)}
+            className="g-btn-primary w-full rounded-[14px] flex items-center justify-center gap-2 text-[16px] cursor-pointer active:scale-[0.99]"
+          >
+            <Plus className="w-5 h-5" />
+            <span>Nueva cita</span>
+          </button>
+        </div>
+      )}
+
+      {/* Mobile Bottom Nav (3 tabs) */}
       <BottomNav
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        onNewAppointment={() => openCreateForm(selectedDate)}
+        onChangeTab={(tab) => {
+          setActiveTab(tab);
+          setSearchOpen(false);
+        }}
       />
 
-      {/* Detail Sheet */}
+      {/* Mobile Appointment Detail Bottom Sheet */}
       <AppointmentDetailSheet
         appointment={selectedAppointment}
-        onClose={() => setSelectedAppointment(null)}
+        onClose={() => setSelectedAppointmentId(null)}
         onEdit={openEditForm}
+        onRebook={handleRebook}
         onStatusChange={handleStatusChange}
-        onDelete={handleDeleteAppointment}
+        onCancelAppointment={handleCancelAppointment}
       />
 
-      {/* Create / Edit Form Sheet */}
+      {/* Create / Edit Appointment Modal/Sheet */}
       <AppointmentFormSheet
         open={formOpen}
-        initialAppointment={editingAppointment}
         defaultDate={formDefaultDate}
+        editingAppointment={editingAppointment}
         prefillClient={prefillClient}
-        appointments={appointments}
+        prefillService={prefillService}
         clients={clients}
+        existingAppointments={appointments}
         onClose={() => setFormOpen(false)}
         onSave={handleSaveAppointment}
       />
 
-      {/* iPhone Install Guide & Session Modal */}
+      {/* Install Guide Modal */}
       <InstallGuideModal
         open={guideOpen}
         isDemoMode={isDemoMode}
@@ -372,14 +734,23 @@ function AgendaShell() {
         onClose={() => setGuideOpen(false)}
         onLogout={handleLogout}
       />
+
+      {/* Toast with optional Undo */}
+      <Toast
+        message={toast?.message ?? null}
+        hasMobileCtaBar={activeTab === 'agenda' && !searchOpen}
+        onUndo={toast?.undoAction ? () => void toast.undoAction?.() : undefined}
+      />
     </div>
   );
 }
 
 export default function App() {
   return (
-    <AuthProvider>
-      <AgendaShell />
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <AgendaShell />
+      </AuthProvider>
+    </ThemeProvider>
   );
 }

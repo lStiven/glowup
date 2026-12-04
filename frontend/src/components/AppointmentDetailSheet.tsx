@@ -1,266 +1,296 @@
-import { useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { useEffect, useState } from 'react';
 import {
-  Calendar,
   CheckCircle2,
   Clock,
-  FileText,
+  Edit3,
   MessageCircle,
-  Pencil,
   Phone,
-  RotateCcw,
+  Repeat,
   Trash2,
   X,
 } from 'lucide-react';
-import { getServiceStyle } from '../constants/services';
 import { Appointment, AppointmentStatus } from '../types';
 import { formatLongDateES, formatTime12h } from '../utils/dates';
 import { buildTelUrl, buildWhatsAppReminderUrl } from '../utils/whatsapp';
 
 interface AppointmentDetailSheetProps {
   appointment: Appointment | null;
+  inline?: boolean;
   onClose: () => void;
   onEdit: (appointment: Appointment) => void;
+  onRebook: (appointment: Appointment) => void;
   onStatusChange: (id: string, status: AppointmentStatus) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
+  onCancelAppointment: (appointment: Appointment) => Promise<void>;
+}
+
+function formatPrice(price?: number): string | null {
+  if (typeof price !== 'number' || price <= 0) return null;
+  return `$${price.toLocaleString('es-CO')}`;
 }
 
 export function AppointmentDetailSheet({
   appointment,
+  inline = false,
   onClose,
   onEdit,
+  onRebook,
   onStatusChange,
-  onDelete,
+  onCancelAppointment,
 }: AppointmentDetailSheetProps) {
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const whatsappUrl = appointment ? buildWhatsAppReminderUrl(appointment) : null;
-  const telUrl = appointment ? buildTelUrl(appointment.clientPhone) : null;
-  const isCompleted = appointment?.status === 'completed';
+  useEffect(() => {
+    setConfirmCancel(false);
+    setBusy(false);
+  }, [appointment?.id]);
+
+  if (!appointment) return null;
+
+  const isCompleted = appointment.status === 'completed';
+  const whatsappUrl = buildWhatsAppReminderUrl(appointment);
+  const telUrl = buildTelUrl(appointment.clientPhone);
+  const serviceSummary = appointment.services.filter(Boolean).join(', ');
+  const priceLabel = formatPrice(appointment.price);
 
   const handleToggleComplete = async () => {
-    if (!appointment || busy) return;
     setBusy(true);
     try {
       await onStatusChange(appointment.id, isCompleted ? 'pending' : 'completed');
-      onClose();
     } finally {
       setBusy(false);
     }
   };
 
-  const handleDelete = async () => {
-    if (!appointment || busy) return;
-    if (!confirmDelete) {
-      setConfirmDelete(true);
-      return;
-    }
+  const handleConfirmCancel = async () => {
     setBusy(true);
     try {
-      await onDelete(appointment.id);
-      setConfirmDelete(false);
+      await onCancelAppointment(appointment);
+      setConfirmCancel(false);
       onClose();
     } finally {
       setBusy(false);
     }
   };
 
-  const handleClose = () => {
-    setConfirmDelete(false);
-    onClose();
-  };
-
-  return (
-    <AnimatePresence>
-      {appointment && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
-          {/* Backdrop */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={handleClose}
-            className="absolute inset-0 bg-[#24172D]/35 backdrop-blur-xs"
-          />
-
-          {/* Bottom sheet */}
-          <motion.div
-            initial={{ y: '100%', opacity: 0.6 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: '100%', opacity: 0.6 }}
-            transition={{ type: 'spring', damping: 30, stiffness: 340 }}
-            className="relative w-full max-w-md bg-[#FAF8FC] rounded-t-[30px] sm:rounded-[30px] border-t sm:border border-[#EAE1F5] p-5 pb-7 safe-bottom shadow-2xl max-h-[90dvh] overflow-y-auto"
+  const body = (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <span
+            className="inline-flex items-center gap-1.5 text-[13px] font-semibold px-2.5 py-1 rounded-full mb-2"
+            style={{
+              backgroundColor: isCompleted ? 'var(--success-bg)' : 'var(--accent-soft)',
+              color: isCompleted ? 'var(--success-text)' : 'var(--accent)',
+            }}
           >
-            {/* Drag handle */}
-            <div className="w-10 h-1.5 bg-[#DFD2F2] rounded-full mx-auto mb-4 sm:hidden" />
-
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <span
-                  className={`inline-block text-[12px] font-bold px-3 py-1 rounded-full mb-2 ${
-                    isCompleted
-                      ? 'bg-[#E7F5EE] text-[#276951]'
-                      : appointment.status === 'cancelled'
-                      ? 'bg-[#FBEFF3] text-[#9B4760]'
-                      : 'bg-[#F3ECFA] text-[#6A3E86]'
-                  }`}
-                >
-                  {isCompleted
-                    ? 'Cita completada'
-                    : appointment.status === 'cancelled'
-                    ? 'Cancelada'
-                    : 'Cita pendiente'}
-                </span>
-                <h2 className="font-display text-2xl font-semibold text-[#24172D] leading-tight">
-                  {appointment.clientName}
-                </h2>
-                {appointment.clientPhone && (
-                  <p className="text-[15px] text-[#665574] mt-0.5 tabular-nums">
-                    {appointment.clientPhone}
-                  </p>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={handleClose}
-                aria-label="Cerrar"
-                className="w-11 h-11 rounded-full bg-white border border-[#EAE1F5] text-[#665574] flex items-center justify-center shrink-0 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Info card */}
-            <div className="mt-4 bg-white rounded-[22px] border border-[#EAE1F5] p-4 space-y-3 shadow-pearl">
-              <div className="flex items-center gap-3 text-[16px] text-[#24172D]">
-                <div className="w-10 h-10 rounded-xl bg-[#F2EBFA] text-[#5B3272] flex items-center justify-center shrink-0">
-                  <Calendar className="w-5 h-5" />
-                </div>
-                <span className="font-semibold capitalize">{formatLongDateES(appointment.date)}</span>
-              </div>
-
-              <div className="flex items-center gap-3 text-[16px] text-[#24172D]">
-                <div className="w-10 h-10 rounded-xl bg-[#F2EBFA] text-[#5B3272] flex items-center justify-center shrink-0">
-                  <Clock className="w-5 h-5" />
-                </div>
-                <span className="font-semibold tabular-nums">{formatTime12h(appointment.time)}</span>
-              </div>
-
-              <div className="pt-1">
-                <p className="text-[13px] font-bold uppercase tracking-wider text-[#665574] mb-2">
-                  Trabajo a realizar
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {appointment.services.map((srv) => {
-                    const style = getServiceStyle(srv);
-                    return (
-                      <span
-                        key={srv}
-                        className={`text-[14px] font-semibold px-3 py-1 rounded-full border ${style.bgClass} ${style.textClass} ${style.borderClass}`}
-                      >
-                        {srv}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {appointment.notes && (
-                <div className="pt-2 border-t border-[#F2EBFA] flex items-start gap-3">
-                  <FileText className="w-5 h-5 text-[#9E7EC8] shrink-0 mt-0.5" />
-                  <p className="text-[15px] text-[#24172D] leading-relaxed whitespace-pre-line">
-                    {appointment.notes}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Quick contact actions */}
-            {(whatsappUrl || telUrl) && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-4">
-                {whatsappUrl && (
-                  <a
-                    href={whatsappUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[52px] rounded-2xl bg-[#E8F7EF] border border-[#BDE5CF] text-[#1E7E4E] font-bold text-[15px] flex items-center justify-center gap-2 px-4 active:scale-[0.98] transition-transform"
-                  >
-                    <MessageCircle className="w-5 h-5" />
-                    Recordar por WhatsApp
-                  </a>
-                )}
-                {telUrl && (
-                  <a
-                    href={telUrl}
-                    className="min-h-[52px] rounded-2xl bg-[#F2EBFA] border border-[#DFD2F2] text-[#5B3272] font-bold text-[15px] flex items-center justify-center gap-2 px-4 active:scale-[0.98] transition-transform"
-                  >
-                    <Phone className="w-5 h-5" />
-                    Llamar clienta
-                  </a>
-                )}
-              </div>
+            {isCompleted ? (
+              <>
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Realizada</span>
+              </>
+            ) : (
+              <>
+                <Clock className="w-4 h-4" />
+                <span>Pendiente</span>
+              </>
             )}
+          </span>
+          <h2 className="font-display text-[24px] font-semibold leading-tight break-words">
+            {appointment.clientName}
+          </h2>
+          {serviceSummary && (
+            <p className="text-[16px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+              {serviceSummary}
+            </p>
+          )}
+        </div>
 
-            {/* Primary status & edit/delete */}
-            <div className="space-y-2.5 mt-4">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleToggleComplete}
-                className={`w-full min-h-[52px] rounded-2xl font-bold text-[16px] flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.98] ${
-                  isCompleted
-                    ? 'bg-white border border-[#DFD2F2] text-[#5B3272]'
-                    : 'bg-[#5B3272] text-white shadow-plum-lg'
-                }`}
+        <button
+          type="button"
+          aria-label="Cerrar detalle"
+          onClick={onClose}
+          className="w-12 h-12 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+          style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Info card */}
+      <div
+        className="rounded-[16px] p-4 space-y-2.5"
+        style={{ backgroundColor: 'var(--bg-subtle)' }}
+      >
+        <div className="flex items-center justify-between gap-2 text-[16px]">
+          <span style={{ color: 'var(--text-secondary)' }}>Fecha</span>
+          <span className="font-semibold text-right">{formatLongDateES(appointment.date)}</span>
+        </div>
+        <div className="flex items-center justify-between gap-2 text-[16px]">
+          <span style={{ color: 'var(--text-secondary)' }}>Hora</span>
+          <span className="font-semibold tabular-nums">{formatTime12h(appointment.time)}</span>
+        </div>
+        {appointment.duration && (
+          <div className="flex items-center justify-between gap-2 text-[15px]">
+            <span style={{ color: 'var(--text-secondary)' }}>Duración</span>
+            <span className="font-medium">{appointment.duration}</span>
+          </div>
+        )}
+        {appointment.clientPhone && (
+          <div className="flex items-center justify-between gap-2 text-[15px]">
+            <span style={{ color: 'var(--text-secondary)' }}>Teléfono</span>
+            {telUrl ? (
+              <a
+                href={telUrl}
+                className="font-medium tabular-nums inline-flex items-center gap-1.5 underline"
+                style={{ color: 'var(--accent)' }}
               >
-                {isCompleted ? (
-                  <>
-                    <RotateCcw className="w-5 h-5" />
-                    Marcar como pendiente
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="w-5 h-5" />
-                    Marcar como completada
-                  </>
-                )}
-              </button>
+                <Phone className="w-4 h-4" />
+                <span>{appointment.clientPhone}</span>
+              </a>
+            ) : (
+              <span className="font-medium tabular-nums">{appointment.clientPhone}</span>
+            )}
+          </div>
+        )}
+        {priceLabel && (
+          <div className="flex items-center justify-between gap-2 text-[15px]">
+            <span style={{ color: 'var(--text-secondary)' }}>Precio</span>
+            <span className="font-bold tabular-nums">{priceLabel}</span>
+          </div>
+        )}
+        {appointment.notes && (
+          <div
+            className="pt-2.5 border-t text-[15px] leading-relaxed"
+            style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+          >
+            <strong style={{ color: 'var(--text-primary)' }}>Notas:</strong> {appointment.notes}
+          </div>
+        )}
+      </div>
 
+      {/* Actions */}
+      <div className="space-y-2.5">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleToggleComplete()}
+          className="g-btn-primary w-full rounded-[14px] flex items-center justify-center gap-2 text-[16px] cursor-pointer disabled:opacity-60"
+        >
+          <CheckCircle2 className="w-5 h-5" />
+          <span>{isCompleted ? 'Marcar como pendiente' : 'Marcar como realizada'}</span>
+        </button>
+
+        {whatsappUrl && (
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[50px] rounded-[14px] flex items-center justify-center gap-2 font-bold text-[16px] cursor-pointer transition-opacity hover:opacity-90"
+            style={{ backgroundColor: 'var(--wa-bg)', color: 'var(--wa-text)' }}
+          >
+            <MessageCircle className="w-5 h-5" />
+            <span>Escribir por WhatsApp</span>
+          </a>
+        )}
+
+        <div className="grid grid-cols-2 gap-2.5 pt-1">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onEdit(appointment)}
+            className="g-btn-secondary rounded-[14px] flex items-center justify-center gap-2 text-[15px] cursor-pointer"
+          >
+            <Edit3 className="w-4 h-4" />
+            <span>Editar / Mover</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onRebook(appointment)}
+            className="g-btn-secondary rounded-[14px] flex items-center justify-center gap-2 text-[15px] cursor-pointer"
+          >
+            <Repeat className="w-4 h-4" />
+            <span>Volver a agendar</span>
+          </button>
+        </div>
+
+        {/* Destructive action with 2-step confirmation */}
+        <div className="pt-3 mt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+          {!confirmCancel ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmCancel(true)}
+              className="w-full min-h-[48px] rounded-[14px] flex items-center justify-center gap-2 font-semibold text-[15px] cursor-pointer transition-opacity hover:opacity-90"
+              style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-text)' }}
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Cancelar cita</span>
+            </button>
+          ) : (
+            <div
+              className="rounded-[16px] p-4 space-y-3"
+              style={{ backgroundColor: 'var(--danger-bg)' }}
+            >
+              <p className="text-[15px] leading-snug" style={{ color: 'var(--text-primary)' }}>
+                ¿Cancelar la cita de <strong>{appointment.clientName}</strong> (
+                {formatTime12h(appointment.time)})?{' '}
+                <strong>Su ficha de cliente seguirá guardada.</strong>
+              </p>
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => {
-                    const current = appointment;
-                    handleClose();
-                    onEdit(current);
-                  }}
-                  className="min-h-[48px] rounded-2xl bg-white border border-[#EAE1F5] text-[#24172D] font-semibold text-[15px] flex items-center justify-center gap-2 cursor-pointer active:bg-[#F2EBFA]"
+                  onClick={() => setConfirmCancel(false)}
+                  className="g-btn-secondary rounded-[12px] text-[15px] cursor-pointer"
                 >
-                  <Pencil className="w-4 h-4 text-[#5B3272]" />
-                  Editar
+                  Mantener
                 </button>
-
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={handleDelete}
-                  className={`min-h-[48px] rounded-2xl border font-semibold text-[15px] flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                    confirmDelete
-                      ? 'bg-[#9B4760] border-[#9B4760] text-white'
-                      : 'bg-[#FBEFF3] border-[#EED6DE] text-[#9B4760]'
-                  }`}
+                  onClick={() => void handleConfirmCancel()}
+                  className="min-h-[48px] rounded-[12px] font-bold text-[15px] cursor-pointer disabled:opacity-60"
+                  style={{
+                    backgroundColor: 'var(--danger-solid)',
+                    color: 'var(--danger-on)',
+                  }}
                 >
-                  <Trash2 className="w-4 h-4" />
-                  {confirmDelete ? 'Confirmar' : 'Eliminar'}
+                  Sí, cancelar
                 </button>
               </div>
             </div>
-          </motion.div>
+          )}
         </div>
-      )}
-    </AnimatePresence>
+      </div>
+    </div>
+  );
+
+  if (inline) {
+    return <div className="g-card rounded-[22px] p-5">{body}</div>;
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 lg:hidden"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Detalle de cita de ${appointment.clientName}`}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[560px] rounded-t-[26px] p-5 pb-7 safe-bottom max-h-[90dvh] overflow-y-auto"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          boxShadow: 'var(--elevated-shadow)',
+        }}
+      >
+        {body}
+      </div>
+    </div>
   );
 }

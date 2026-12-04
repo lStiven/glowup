@@ -28,10 +28,11 @@ export function buildWhatsAppReminderUrl(appointment: Appointment): string | nul
   const firstName = appointment.clientName.trim().split(/\s+/)[0] || appointment.clientName;
   const dateLabel = formatLongDateES(appointment.date).toLowerCase();
   const timeLabel = formatTime12h(appointment.time);
-  const servicesLabel = appointment.services.join(', ');
+  const servicesLabel = appointment.services.filter(Boolean).join(', ');
+  const servicePhrase = servicesLabel ? ` de ${servicesLabel}` : '';
 
   const message =
-    `Hola ${firstName} 🌸 Te recuerdo tu cita de ${servicesLabel} ` +
+    `Hola ${firstName}, te recuerdo tu cita${servicePhrase} ` +
     `para el ${dateLabel} a las ${timeLabel}. ¡Te espero con mucho gusto!`;
 
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;

@@ -1,12 +1,12 @@
 {
-  "name": "Mi Agenda — Salón de Belleza",
-  "short_name": "Mi Agenda",
+  "name": "GlowUp — Tu Agenda",
+  "short_name": "GlowUp",
   "description": "Agenda elegante y sencilla de citas para salón de belleza.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FAF8FC",
-  "theme_color": "#FAF8FC",
+  "background_color": "#FAF7F5",
+  "theme_color": "#FAF7F5",
   "lang": "es",
   "icons": [
     {

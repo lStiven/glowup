@@ -1,25 +1,121 @@
 @import "tailwindcss";
 
-:root {
-  --bg-pearl: #faf8fc;
-  --bg-lavender-tint: #f2ecfa;
-  --surface-card: #ffffff;
-  --surface-lavender: #f2ebfa;
-  --border-lavender: #eae1f5;
-  --border-chip: #dfd2f2;
-  --accent-lavender: #9e7ec8;
-  --plum-primary: #5b3272;
-  --plum-hover: #452459;
-  --text-plum: #24172d;
-  --text-muted: #665574;
+:root,
+:root[data-theme="light"] {
+  --bg-canvas: #faf7f5;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f3ece8;
+  --border-subtle: #e8dfda;
+  --text-primary: #2a1f26;
+  --text-secondary: #63545e;
+  --text-muted: #84747e;
+
+  --success-text: #1e6b4b;
+  --success-bg: #e4f4ec;
+  --warning-text: #9a5b06;
+  --warning-bg: #fef3dc;
+  --warning-border: #f5d08a;
+  --danger-text: #b42334;
+  --danger-bg: #fdecee;
+  --danger-solid: #b42334;
+  --danger-on: #ffffff;
+  --wa-text: #15803d;
+  --wa-bg: #e6f7ec;
+
+  --accent: #8b3b68;
+  --accent-hover: #742f56;
+  --accent-soft: #f7e8f0;
+  --accent-on: #ffffff;
+  --card-shadow: 0 2px 10px rgba(42, 31, 38, 0.05);
+  --elevated-shadow: 0 12px 28px -8px rgba(42, 31, 38, 0.14);
+}
+
+:root[data-theme="dark"] {
+  --bg-canvas: #141114;
+  --bg-surface: #1f1a1f;
+  --bg-subtle: #2a232a;
+  --border-subtle: #362e36;
+  --text-primary: #f7f2f5;
+  --text-secondary: #bfb3bc;
+  --text-muted: #92848e;
+
+  --success-text: #6ee7b7;
+  --success-bg: #133427;
+  --warning-text: #fcd34d;
+  --warning-bg: #38280e;
+  --warning-border: #6b4e16;
+  --danger-text: #fda4af;
+  --danger-bg: #3b151c;
+  --danger-solid: #e11d48;
+  --danger-on: #ffffff;
+  --wa-text: #4ade80;
+  --wa-bg: #133320;
+
+  --accent-on: #171216;
+  --card-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+  --elevated-shadow: 0 14px 32px -6px rgba(0, 0, 0, 0.5);
+}
+
+/* 5 curated WCAG AA+ accent presets (Light) */
+:root[data-accent="ciruela"] {
+  --accent: #8b3b68;
+  --accent-hover: #742f56;
+  --accent-soft: #f7e8f0;
+}
+:root[data-accent="rosa"] {
+  --accent: #b8446c;
+  --accent-hover: #9d375a;
+  --accent-soft: #fceaf0;
+}
+:root[data-accent="lavanda"] {
+  --accent: #5d47c6;
+  --accent-hover: #4c38ad;
+  --accent-soft: #efebfd;
+}
+:root[data-accent="salvia"] {
+  --accent: #2a6f5b;
+  --accent-hover: #215949;
+  --accent-soft: #e4f3ee;
+}
+:root[data-accent="terracota"] {
+  --accent: #b35233;
+  --accent-hover: #964227;
+  --accent-soft: #fcece6;
+}
+
+/* 5 curated WCAG AA+ accent presets (Dark) */
+:root[data-theme="dark"][data-accent="ciruela"] {
+  --accent: #d884b2;
+  --accent-hover: #e29cc3;
+  --accent-soft: #351d2b;
+}
+:root[data-theme="dark"][data-accent="rosa"] {
+  --accent: #e88aaa;
+  --accent-hover: #f0a2bc;
+  --accent-soft: #3a1c27;
+}
+:root[data-theme="dark"][data-accent="lavanda"] {
+  --accent: #a799f5;
+  --accent-hover: #bbb0f8;
+  --accent-soft: #251f42;
+}
+:root[data-theme="dark"][data-accent="salvia"] {
+  --accent: #6cc4a8;
+  --accent-hover: #85d1b9;
+  --accent-soft: #16332a;
+}
+:root[data-theme="dark"][data-accent="terracota"] {
+  --accent: #e8967a;
+  --accent-hover: #f0ac94;
+  --accent-soft: #3b2017;
 }
 
 @layer base {
   html {
-    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
     font-size: 16px;
-    background-color: var(--bg-pearl);
-    color: var(--text-plum);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
@@ -29,8 +125,18 @@
   body {
     margin: 0;
     min-height: 100dvh;
-    background: linear-gradient(180deg, #f2ecfa 0%, #faf8fc 260px, #faf8fc 100%);
-    color: var(--text-plum);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 }
 
@@ -42,14 +148,54 @@
   font-variant-numeric: tabular-nums;
 }
 
-.shadow-pearl {
-  box-shadow:
-    0 6px 22px -8px rgba(91, 50, 114, 0.11),
-    0 1px 3px rgba(36, 23, 45, 0.04);
+.g-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--card-shadow);
 }
 
-.shadow-plum-lg {
-  box-shadow: 0 12px 28px -8px rgba(91, 50, 114, 0.42);
+.g-input {
+  background-color: var(--bg-subtle);
+  border: 1.5px solid transparent;
+  color: var(--text-primary);
+  font-size: 17px;
+  min-height: 50px;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.g-input::placeholder {
+  color: var(--text-muted);
+}
+
+.g-input:focus {
+  border-color: var(--accent);
+  background-color: var(--bg-surface);
+  outline: none;
+}
+
+.g-btn-primary {
+  background-color: var(--accent);
+  color: var(--accent-on);
+  min-height: 50px;
+  font-weight: 700;
+  transition: background-color 150ms ease, transform 120ms ease, opacity 150ms ease;
+}
+
+.g-btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+}
+
+.g-btn-secondary {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  min-height: 48px;
+  font-weight: 600;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.g-btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-subtle);
 }
 
 .safe-top {
@@ -57,14 +203,24 @@
 }
 
 .safe-bottom {
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
 }
 
-/* Hide scrollbars cleanly in horizontal date strips */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
