@@ -1,13 +1,17 @@
 import { FormEvent, useState } from 'react';
 import { Check, LogOut, Mail, Smartphone } from 'lucide-react';
 import { ACCENT_OPTIONS, useTheme } from '../context/ThemeContext';
-import { ThemeMode, UpdateEmailInput } from '../types';
+import { ServiceItem, ServiceItemInput, ThemeMode, UpdateEmailInput } from '../types';
+import { ServicesCatalog } from './ServicesCatalog';
 
 interface SettingsViewProps {
   accountSalonName: string;
   username: string;
   email?: string;
   isDemoMode: boolean;
+  services: ServiceItem[];
+  onSaveService: (input: ServiceItemInput, id?: string) => Promise<void>;
+  onDeleteService: (id: string) => Promise<void>;
   onUpdateEmail: (input: UpdateEmailInput) => Promise<void>;
   onOpenInstallGuide: () => void;
   onLogout: () => void;
@@ -24,6 +28,9 @@ export function SettingsView({
   username,
   email,
   isDemoMode,
+  services,
+  onSaveService,
+  onDeleteService,
   onUpdateEmail,
   onOpenInstallGuide,
   onLogout,
@@ -62,6 +69,8 @@ export function SettingsView({
 
   return (
     <div className="space-y-4">
+      <ServicesCatalog services={services} onSave={onSaveService} onDelete={onDeleteService} />
+
       <div className="g-card g-card-soft rounded-[20px] p-4 space-y-2">
         <label htmlFor="settings-salon-name" className="text-[15px] font-semibold block">
           Nombre de tu salón o agenda

@@ -11,6 +11,8 @@ import {
   RecoveryVerifyResult,
   RegisterInput,
   SalonApi,
+  ServiceItem,
+  ServiceItemInput,
   UpdateEmailInput,
 } from '../types';
 
@@ -251,6 +253,33 @@ export function createHttpAdapter(baseUrl: string): SalonApi {
 
     async deleteClient(id: string) {
       await request<{ deleted: boolean }>(`/clients/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    async listServices() {
+      const data = await request<{ services: ServiceItem[] }>('/services');
+      return data.services;
+    },
+
+    async createService(input: ServiceItemInput) {
+      const data = await request<{ service: ServiceItem }>('/services', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+      return data.service;
+    },
+
+    async updateService(id: string, input: ServiceItemInput) {
+      const data = await request<{ service: ServiceItem }>(`/services/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      });
+      return data.service;
+    },
+
+    async deleteService(id: string) {
+      await request<{ deleted: boolean }>(`/services/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
     },

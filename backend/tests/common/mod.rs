@@ -9,7 +9,9 @@ use serde_json::{json, Value};
 
 use mi_agenda_backend::handler::{route_request, HandlerConfig};
 use mi_agenda_backend::mailer::EmailSender;
-use mi_agenda_backend::models::{AppError, Appointment, Client, RecoveryChallenge, UserAccount};
+use mi_agenda_backend::models::{
+    AppError, Appointment, Client, RecoveryChallenge, ServiceItem, UserAccount,
+};
 use mi_agenda_backend::repo::SalonRepository;
 use mi_agenda_backend::services::SalonService;
 
@@ -50,6 +52,7 @@ pub struct InMemorySalonRepository {
     recovery_challenges: Mutex<HashMap<String, RecoveryChallenge>>,
     appointments: Mutex<HashMap<String, HashMap<String, Appointment>>>,
     clients: Mutex<HashMap<String, HashMap<String, Client>>>,
+    services: Mutex<HashMap<String, HashMap<String, ServiceItem>>>,
 }
 
 impl InMemorySalonRepository {
@@ -60,6 +63,7 @@ impl InMemorySalonRepository {
             recovery_challenges: Mutex::new(HashMap::new()),
             appointments: Mutex::new(HashMap::new()),
             clients: Mutex::new(HashMap::new()),
+            services: Mutex::new(HashMap::new()),
         }
     }
 
@@ -288,6 +292,42 @@ impl SalonRepository for InMemorySalonRepository {
         }
         Ok(())
     }
+    async fn list_services(&self, user_id: &str) -> Result<Vec<ServiceItem>, AppError> {
+        Ok(self
+            .services
+            .lock()
+            .unwrap()
+            .get(user_id)
+            .map(|m| m.values().cloned().collect())
+            .unwrap_or_default())
+    }
+
+    async fn get_service(&self, user_id: &str, id: &str) -> Result<Option<ServiceItem>, AppError> {
+        Ok(self
+            .services
+            .lock()
+            .unwrap()
+            .get(user_id)
+            .and_then(|m| m.get(id))
+            .cloned())
+    }
+
+    async fn save_service(&self, user_id: &str, service: &ServiceItem) -> Result<(), AppError> {
+        self.services
+            .lock()
+            .unwrap()
+            .entry(user_id.to_string())
+            .or_default()
+            .insert(service.id.clone(), service.clone());
+        Ok(())
+    }
+
+    async fn delete_service(&self, user_id: &str, id: &str) -> Result<(), AppError> {
+        if let Some(map) = self.services.lock().unwrap().get_mut(user_id) {
+            map.remove(id);
+        }
+        Ok(())
+    }
 }
 
 pub struct TestApp {
@@ -381,6 +421,18 @@ impl SalonRepository for ArcRepo {
     }
     async fn delete_client(&self, user_id: &str, id: &str) -> Result<(), AppError> {
         self.0.delete_client(user_id, id).await
+    }
+    async fn list_services(&self, user_id: &str) -> Result<Vec<ServiceItem>, AppError> {
+        self.0.list_services(user_id).await
+    }
+    async fn get_service(&self, user_id: &str, id: &str) -> Result<Option<ServiceItem>, AppError> {
+        self.0.get_service(user_id, id).await
+    }
+    async fn save_service(&self, user_id: &str, service: &ServiceItem) -> Result<(), AppError> {
+        self.0.save_service(user_id, service).await
+    }
+    async fn delete_service(&self, user_id: &str, id: &str) -> Result<(), AppError> {
+        self.0.delete_service(user_id, id).await
     }
 }
 

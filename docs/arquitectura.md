@@ -60,9 +60,10 @@ Toda la aplicación utiliza **una sola tabla** (`SalonCitasTable`, `PAY_PER_REQU
 | **`USER`** | `USER` | `USERNAME#<usuario>` | — *(escritura atómica con `attribute_not_exists(PK)`)* |
 | **`APPOINTMENT`** | `USER#<user_id>#APPT` | `ID#<id>` | `GSI1PK`: `USER#<user_id>#APPT`<br>`GSI1SK`: `DATE#<YYYY-MM-DD>#TIME#<HH:MM>#ID#<id>` |
 | **`CLIENT`** | `USER#<user_id>#CLIENT` | `ID#<id>` | — |
+| **`SERVICE`** | `USER#<user_id>#SERVICE` | `ID#<id>` | — *(catálogo de servicios y tarifas en COP, propio de cada usuario)* |
 
 - **`GSI1`** permite consultar citas por rango de fechas en orden cronológico (`Query` con `BETWEEN`).
-- Para agregar nuevas entidades por usuario en el futuro (servicios personalizados, gastos, bloqueos), basta con usar nuevos prefijos `USER#<user_id>#<ENTIDAD>` reutilizando `GSI1` cuando requieran orden por fecha.
+- Para agregar nuevas entidades por usuario en el futuro (gastos, bloqueos), basta con usar nuevos prefijos `USER#<user_id>#<ENTIDAD>` reutilizando `GSI1` cuando requieran orden por fecha.
 
 ---
 
@@ -79,6 +80,7 @@ Toda la aplicación utiliza **una sola tabla** (`SalonCitasTable`, `PAY_PER_REQU
 - **Utilidades puras**:
   - [dates.ts](../frontend/src/utils/dates.ts): manejo de fechas en hora local sin conversiones UTC para evitar desfases de día.
   - [whatsapp.ts](../frontend/src/utils/whatsapp.ts): enlaces `wa.me` y `tel:`.
+  - [pricing.ts](../frontend/src/utils/pricing.ts): formato COP, suma de tarifas sugeridas del catálogo y búsqueda de servicios sin tildes ni mayúsculas.
 
 ---
 

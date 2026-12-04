@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import {
   CalendarDays,
@@ -25,9 +25,9 @@ import { MonthView } from './components/MonthView';
 import { PinLockScreen } from './components/PinLockScreen';
 import { SegmentedControl } from './components/SegmentedControl';
 import { SettingsView } from './components/SettingsView';
-import { Toast } from './components/Toast';
 import { WeekView } from './components/WeekView';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { HighlightContext } from './context/HighlightContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import {
   Appointment,
@@ -36,11 +36,15 @@ import {
   Client,
   ClientInput,
   NavTab,
+  ServiceItem,
+  ServiceItemInput,
   UpdateEmailInput,
   ViewMode,
 } from './types';
 import { addDaysISO, addMonthsISO, formatLongDateES, getTodayISO } from './utils/dates';
 import { EASE_FLUID, SPRING_PILL } from './utils/motion';
+
+const HIGHLIGHT_MS = 2600;
 
 function normalizeSearch(s: string): string {
   return s
@@ -61,6 +65,7 @@ function AgendaShell() {
 
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
+  const [services, setServices] = useState<ServiceItem[]>([]);
   const [loadingData, setLoadingData] = useState(false);
 
   const [selectedAppointmentId, setSelectedAppointmentId] = useState<string | null>(null);
@@ -82,10 +87,8 @@ function AgendaShell() {
       : false
   );
 
-  const [toast, setToast] = useState<{ message: string; undoAction?: () => Promise<void> } | null>(
-    null
-  );
-  const toastTimerRef = useRef<number | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
   const accountSalonName = (user?.salonName || import.meta.env.VITE_SALON_NAME || 'Mi Agenda').trim();
   const displaySalonName = (salonNameOverride || accountSalonName).trim() || 'Mi Agenda';
@@ -113,19 +116,19 @@ function AgendaShell() {
   const handleLogout = useCallback(() => {
     setAppointments([]);
     setClients([]);
+    setServices([]);
     setSelectedAppointmentId(null);
     setFormOpen(false);
     logout();
   }, [logout]);
 
-  const showToast = useCallback(
-    (message: string, undoAction?: () => Promise<void>, durationMs = 3200) => {
-      setToast({ message, undoAction });
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = window.setTimeout(() => setToast(null), durationMs);
-    },
-    []
-  );
+  useEffect(() => {
+    if (!highlightedId) return;
+    const timer = window.setTimeout(() => setHighlightedId(null), HIGHLIGHT_MS);
+    return () => window.clearTimeout(timer);
+  }, [highlightedId]);
+
+  const showError = useCallback((message: string) => setErrorMessage(message), []);
 
   const rangeBounds = useMemo(() => {
     const today = getTodayISO();
@@ -143,22 +146,28 @@ function AgendaShell() {
     if (!isAuthenticated) return;
     setLoadingData(true);
     try {
-      const [appts, clientList] = await Promise.all([
+      const [appts, clientList, serviceList] = await Promise.all([
         api.listAppointments(rangeBounds.from, rangeBounds.to),
         api.listClients(),
+        api.listServices().catch((err: unknown) => {
+          if (err instanceof UnauthorizedError) throw err;
+          return [] as ServiceItem[];
+        }),
       ]);
       setAppointments(appts);
       setClients(clientList);
+      setServices(serviceList);
+      setErrorMessage(null);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         handleLogout();
       } else {
-        showToast('No se pudieron cargar las citas');
+        showError('No se pudieron cargar las citas. Revisa tu conexión e inténtalo de nuevo.');
       }
     } finally {
       setLoadingData(false);
     }
-  }, [isAuthenticated, rangeBounds.from, rangeBounds.to, handleLogout, showToast]);
+  }, [isAuthenticated, rangeBounds.from, rangeBounds.to, handleLogout, showError]);
 
   useEffect(() => {
     void loadAll();
@@ -221,15 +230,12 @@ function AgendaShell() {
 
   const handleSaveAppointment = async (input: AppointmentInput, existingId?: string) => {
     try {
-      if (existingId) {
-        await api.updateAppointment(existingId, input);
-        showToast('Cita actualizada');
-      } else {
-        await api.createAppointment(input);
-        showToast(`Cita guardada para ${input.clientName}`);
-      }
+      const saved = existingId
+        ? await api.updateAppointment(existingId, input)
+        : await api.createAppointment(input);
+      setHighlightedId(saved.id);
       setSelectedDate(input.date);
-      await loadAll();
+      void loadAll();
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         handleLogout();
@@ -241,56 +247,40 @@ function AgendaShell() {
   const handleStatusChange = async (id: string, status: AppointmentStatus) => {
     try {
       await api.updateAppointmentStatus(id, status);
-      showToast(status === 'completed' ? 'Cita marcada como realizada' : 'Cita marcada como pendiente');
       await loadAll();
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         handleLogout();
       } else {
-        showToast('No se pudo actualizar el estado');
+        showError('No se pudo actualizar el estado de la cita.');
       }
     }
   };
 
   const handleCancelAppointment = async (appointment: Appointment) => {
-    const previousStatus = appointment.status;
     try {
       await api.updateAppointmentStatus(appointment.id, 'cancelled');
       setSelectedAppointmentId(null);
       await loadAll();
-      showToast(
-        'Cita cancelada · El cliente sigue guardado',
-        async () => {
-          setToast(null);
-          try {
-            await api.updateAppointmentStatus(appointment.id, previousStatus);
-            await loadAll();
-            showToast('Cita restaurada');
-          } catch {
-            showToast('No se pudo deshacer la cancelación');
-          }
-        },
-        5500
-      );
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         handleLogout();
       } else {
-        showToast('No se pudo cancelar la cita');
+        showError('No se pudo cancelar la cita.');
       }
     }
   };
 
   const handleCreateClient = async (input: ClientInput) => {
     try {
-      await api.createClient(input);
-      showToast('Cliente guardado');
+      const created = await api.createClient(input);
+      setHighlightedId(created.id);
       await loadAll();
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         handleLogout();
       } else {
-        showToast('No se pudo guardar el cliente');
+        showError('No se pudo guardar el cliente.');
       }
     }
   };
@@ -298,21 +288,46 @@ function AgendaShell() {
   const handleDeleteClient = async (id: string) => {
     try {
       await api.deleteClient(id);
-      showToast('Cliente eliminado');
       await loadAll();
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         handleLogout();
       } else {
-        showToast('No se pudo eliminar el cliente');
+        showError('No se pudo eliminar el cliente.');
       }
+    }
+  };
+
+  const handleSaveService = async (input: ServiceItemInput, id?: string) => {
+    try {
+      const saved = id
+        ? await api.updateService(id, input)
+        : await api.createService(input);
+      setHighlightedId(saved.id);
+      await loadAll();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLogout();
+      }
+      throw err;
+    }
+  };
+
+  const handleDeleteService = async (id: string) => {
+    try {
+      await api.deleteService(id);
+      await loadAll();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLogout();
+      }
+      throw err;
     }
   };
 
   const handleUpdateEmail = async (input: UpdateEmailInput) => {
     try {
       await updateEmail(input);
-      showToast('Correo de recuperación guardado');
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         handleLogout();
@@ -355,6 +370,9 @@ function AgendaShell() {
           username={user.username}
           email={user.email}
           isDemoMode={isDemoMode}
+          services={services}
+          onSaveService={handleSaveService}
+          onDeleteService={handleDeleteService}
           onUpdateEmail={handleUpdateEmail}
           onOpenInstallGuide={() => setGuideOpen(true)}
           onLogout={handleLogout}
@@ -692,13 +710,32 @@ function AgendaShell() {
               )}
             </div>
 
+            {errorMessage && (
+              <div
+                role="alert"
+                className="mb-4 rounded-[14px] p-3 flex items-center justify-between gap-3 text-[14px] font-medium"
+                style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-text)' }}
+              >
+                <span>{errorMessage}</span>
+                <button
+                  type="button"
+                  onClick={() => setErrorMessage(null)}
+                  className="min-h-[48px] px-3 font-bold shrink-0 cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            )}
+
             <motion.div
               key={`${activeTab}-${searchOpen ? 'search' : 'view'}`}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.2, ease: EASE_FLUID }}
             >
-              {renderMainSection()}
+              <HighlightContext.Provider value={highlightedId}>
+                {renderMainSection()}
+              </HighlightContext.Provider>
             </motion.div>
           </div>
         </main>
@@ -784,6 +821,8 @@ function AgendaShell() {
         prefillClient={prefillClient}
         prefillService={prefillService}
         clients={clients}
+        services={services}
+        onSaveService={handleSaveService}
         existingAppointments={appointments}
         onClose={() => setFormOpen(false)}
         onSave={handleSaveAppointment}
@@ -796,13 +835,6 @@ function AgendaShell() {
         username={user.username}
         onClose={() => setGuideOpen(false)}
         onLogout={handleLogout}
-      />
-
-      {/* Toast with optional Undo */}
-      <Toast
-        message={toast?.message ?? null}
-        hasMobileCtaBar={activeTab === 'agenda' && !searchOpen}
-        onUndo={toast?.undoAction ? () => void toast.undoAction?.() : undefined}
       />
         </motion.div>
       )}

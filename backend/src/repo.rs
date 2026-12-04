@@ -7,7 +7,7 @@ use aws_sdk_dynamodb::Client as DynamoClient;
 use std::collections::HashMap;
 
 use crate::models::{
-    AppError, Appointment, AppointmentStatus, Client, RecoveryChallenge, UserAccount,
+    AppError, Appointment, AppointmentStatus, Client, RecoveryChallenge, ServiceItem, UserAccount,
 };
 
 #[async_trait]
@@ -57,6 +57,11 @@ pub trait SalonRepository: Send + Sync {
     async fn get_client(&self, user_id: &str, id: &str) -> Result<Option<Client>, AppError>;
     async fn save_client(&self, user_id: &str, client: &Client) -> Result<(), AppError>;
     async fn delete_client(&self, user_id: &str, id: &str) -> Result<(), AppError>;
+
+    async fn list_services(&self, user_id: &str) -> Result<Vec<ServiceItem>, AppError>;
+    async fn get_service(&self, user_id: &str, id: &str) -> Result<Option<ServiceItem>, AppError>;
+    async fn save_service(&self, user_id: &str, service: &ServiceItem) -> Result<(), AppError>;
+    async fn delete_service(&self, user_id: &str, id: &str) -> Result<(), AppError>;
 }
 
 pub struct DynamoSalonRepository {
@@ -66,6 +71,10 @@ pub struct DynamoSalonRepository {
 
 fn appt_pk(user_id: &str) -> String {
     format!("USER#{user_id}#APPT")
+}
+
+fn service_pk(user_id: &str) -> String {
+    format!("USER#{user_id}#SERVICE")
 }
 
 fn client_pk(user_id: &str) -> String {
@@ -490,6 +499,57 @@ impl SalonRepository for DynamoSalonRepository {
             .map_err(|e| AppError::Internal(format!("DynamoDB delete_item error: {e}")))?;
         Ok(())
     }
+
+    async fn list_services(&self, user_id: &str) -> Result<Vec<ServiceItem>, AppError> {
+        let res = self
+            .client
+            .query()
+            .table_name(&self.table_name)
+            .key_condition_expression("PK = :pk")
+            .expression_attribute_values(":pk", AttributeValue::S(service_pk(user_id)))
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("DynamoDB query error: {e}")))?;
+
+        Ok(res.items().iter().map(item_to_service).collect())
+    }
+
+    async fn get_service(&self, user_id: &str, id: &str) -> Result<Option<ServiceItem>, AppError> {
+        let res = self
+            .client
+            .get_item()
+            .table_name(&self.table_name)
+            .key("PK", AttributeValue::S(service_pk(user_id)))
+            .key("SK", AttributeValue::S(format!("ID#{id}")))
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("DynamoDB get_item error: {e}")))?;
+
+        Ok(res.item().map(item_to_service))
+    }
+
+    async fn save_service(&self, user_id: &str, service: &ServiceItem) -> Result<(), AppError> {
+        self.client
+            .put_item()
+            .table_name(&self.table_name)
+            .set_item(Some(service_to_item(user_id, service)))
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("DynamoDB put_item error: {e}")))?;
+        Ok(())
+    }
+
+    async fn delete_service(&self, user_id: &str, id: &str) -> Result<(), AppError> {
+        self.client
+            .delete_item()
+            .table_name(&self.table_name)
+            .key("PK", AttributeValue::S(service_pk(user_id)))
+            .key("SK", AttributeValue::S(format!("ID#{id}")))
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("DynamoDB delete_item error: {e}")))?;
+        Ok(())
+    }
 }
 
 fn is_transaction_conditional_conflict(service_err: Option<&TransactWriteItemsError>) -> bool {
@@ -831,4 +891,44 @@ fn item_to_client(item: &HashMap<String, AttributeValue>) -> Result<Client, AppE
         created_at: get_s("createdAt"),
         updated_at: get_s("updatedAt"),
     })
+}
+
+fn service_to_item(user_id: &str, service: &ServiceItem) -> HashMap<String, AttributeValue> {
+    let mut m = HashMap::new();
+    m.insert("PK".into(), AttributeValue::S(service_pk(user_id)));
+    m.insert("SK".into(), AttributeValue::S(format!("ID#{}", service.id)));
+    m.insert("entityType".into(), AttributeValue::S("SERVICE".into()));
+    m.insert("userId".into(), AttributeValue::S(user_id.to_string()));
+    m.insert("id".into(), AttributeValue::S(service.id.clone()));
+    m.insert("name".into(), AttributeValue::S(service.name.clone()));
+    m.insert("price".into(), AttributeValue::N(service.price.to_string()));
+    m.insert(
+        "createdAt".into(),
+        AttributeValue::S(service.created_at.clone()),
+    );
+    m.insert(
+        "updatedAt".into(),
+        AttributeValue::S(service.updated_at.clone()),
+    );
+    m
+}
+
+fn item_to_service(item: &HashMap<String, AttributeValue>) -> ServiceItem {
+    let get_s = |k: &str| -> String {
+        item.get(k)
+            .and_then(|v| v.as_s().ok())
+            .cloned()
+            .unwrap_or_default()
+    };
+    ServiceItem {
+        id: get_s("id"),
+        name: get_s("name"),
+        price: item
+            .get("price")
+            .and_then(|v| v.as_n().ok())
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(0),
+        created_at: get_s("createdAt"),
+        updated_at: get_s("updatedAt"),
+    }
 }

@@ -102,6 +102,25 @@ pub struct ClientInput {
     pub notes: String,
 }
 
+/// A service the stylist offers, with its default price in COP (whole pesos).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceItem {
+    pub id: String,
+    pub name: String,
+    pub price: u64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceItemInput {
+    pub name: String,
+    #[serde(default)]
+    pub price: u64,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct StatusUpdateInput {
     pub status: AppointmentStatus,
@@ -362,6 +381,37 @@ pub fn validate_client_input(input: ClientInput) -> Result<ClientInput, AppError
         name,
         phone: input.phone.trim().to_string(),
         notes: input.notes.trim().to_string(),
+    })
+}
+
+pub const MAX_SERVICE_NAME_CHARS: usize = 60;
+pub const MAX_SERVICE_PRICE_COP: u64 = 100_000_000;
+
+pub fn validate_service_input(input: ServiceItemInput) -> Result<ServiceItemInput, AppError> {
+    let name = input.name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() {
+        return Err(AppError::Validation(
+            "Escribe el nombre del servicio.".to_string(),
+        ));
+    }
+    if name.contains(',') {
+        return Err(AppError::Validation(
+            "El nombre del servicio no puede llevar comas.".to_string(),
+        ));
+    }
+    if name.chars().count() > MAX_SERVICE_NAME_CHARS {
+        return Err(AppError::Validation(format!(
+            "El nombre del servicio no puede superar {MAX_SERVICE_NAME_CHARS} caracteres."
+        )));
+    }
+    if input.price > MAX_SERVICE_PRICE_COP {
+        return Err(AppError::Validation(
+            "El precio indicado es demasiado alto. Revisa el valor.".to_string(),
+        ));
+    }
+    Ok(ServiceItemInput {
+        name,
+        price: input.price,
     })
 }
 

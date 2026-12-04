@@ -1,6 +1,8 @@
 import { Check, MessageCircle } from 'lucide-react';
 import { Appointment } from '../types';
+import { revealRef, useHighlightedId } from '../context/HighlightContext';
 import { splitTime12h } from '../utils/dates';
+import { formatCop } from '../utils/pricing';
 import { buildWhatsAppReminderUrl } from '../utils/whatsapp';
 
 interface AppointmentCardProps {
@@ -11,10 +13,11 @@ interface AppointmentCardProps {
 
 function formatPrice(price?: number): string | null {
   if (typeof price !== 'number' || price <= 0) return null;
-  return `$${price.toLocaleString('es-CO')}`;
+  return formatCop(price);
 }
 
 export function AppointmentCard({ appointment, selected = false, onSelect }: AppointmentCardProps) {
+  const flash = useHighlightedId() === appointment.id;
   const { main, period } = splitTime12h(appointment.time);
   const isCompleted = appointment.status === 'completed';
   const whatsappUrl = buildWhatsAppReminderUrl(appointment);
@@ -23,6 +26,7 @@ export function AppointmentCard({ appointment, selected = false, onSelect }: App
 
   return (
     <div
+      ref={flash ? revealRef : undefined}
       role="button"
       tabIndex={0}
       onClick={() => onSelect(appointment)}
@@ -34,7 +38,7 @@ export function AppointmentCard({ appointment, selected = false, onSelect }: App
       }}
       className={`group g-card g-card-interactive rounded-[18px] p-3.5 flex items-center gap-3.5 cursor-pointer ${
         selected ? 'g-card-selected' : ''
-      }`}
+      } ${flash ? 'g-flash' : ''}`}
     >
       {/* Left time block */}
       <div

@@ -199,6 +199,30 @@ Resources:
             ApiId: !Ref SalonApi
             Path: /clients/{id}
             Method: DELETE
+        ListServices:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /services
+            Method: GET
+        CreateService:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /services
+            Method: POST
+        UpdateService:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /services/{id}
+            Method: PUT
+        DeleteService:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /services/{id}
+            Method: DELETE
 
 Outputs:
   ApiUrl:
