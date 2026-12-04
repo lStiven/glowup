@@ -1,0 +1,33 @@
+# Dependencias y artefactos de compilacion
+node_modules/
+dist/
+target/
+backend/target/
+.aws-sam/
+.vite/
+*.tsbuildinfo
+
+# Variables de entorno y secretos locales
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Configuracion y cache local de despliegue (AWS SAM / Cloudflare Wrangler)
+samconfig.toml
+!samconfig.toml.example
+.wrangler/
+.dev.vars
+
+# Llaves privadas y certificados
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs y archivos del sistema operativo
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+*.swp

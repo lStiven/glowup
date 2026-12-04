@@ -1,0 +1,171 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Mi Agenda - Backend serverless en Rust para salon de belleza (~$0/mes)
+
+Parameters:
+  TokenSecret:
+    Type: String
+    Default: "cambia-este-secreto-largo-antes-de-desplegar-en-produccion"
+    NoEcho: true
+    Description: Secreto HMAC para firmar sesiones de larga duracion
+  AllowedOrigin:
+    Type: String
+    Default: "*"
+    Description: URL de Cloudflare Pages (por ejemplo https://mi-agenda.pages.dev) o * para pruebas
+
+Globals:
+  Function:
+    Runtime: provided.al2023
+    Architectures:
+      - arm64
+    MemorySize: 128
+    Timeout: 10
+
+Resources:
+  SalonCitasTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  SalonApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref AllowedOrigin
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+          - OPTIONS
+
+  SalonApiFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: rust-cargolambda
+    Properties:
+      CodeUri: .
+      Handler: bootstrap
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref SalonCitasTable
+          TOKEN_SECRET: !Ref TokenSecret
+          ALLOWED_ORIGIN: !Ref AllowedOrigin
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SalonCitasTable
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /health
+            Method: GET
+        Register:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /auth/register
+            Method: POST
+        Login:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /auth/login
+            Method: POST
+        AuthMe:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /auth/me
+            Method: GET
+        ListAppointments:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /appointments
+            Method: GET
+        CreateAppointment:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /appointments
+            Method: POST
+        UpdateAppointment:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /appointments/{id}
+            Method: PUT
+        PatchAppointmentStatus:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /appointments/{id}/status
+            Method: PATCH
+        DeleteAppointment:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /appointments/{id}
+            Method: DELETE
+        ListClients:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /clients
+            Method: GET
+        CreateClient:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /clients
+            Method: POST
+        UpdateClient:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /clients/{id}
+            Method: PUT
+        DeleteClient:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /clients/{id}
+            Method: DELETE
+
+Outputs:
+  ApiUrl:
+    Description: URL publica del API Gateway para configurar VITE_API_URL en Cloudflare Pages
+    Value: !Sub "https://${SalonApi}.execute-api.${AWS::Region}.amazonaws.com"
+  TableName:
+    Description: Nombre de la tabla DynamoDB
+    Value: !Ref SalonCitasTable

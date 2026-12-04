@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+:root {
+  --bg-pearl: #faf8fc;
+  --bg-lavender-tint: #f2ecfa;
+  --surface-card: #ffffff;
+  --surface-lavender: #f2ebfa;
+  --border-lavender: #eae1f5;
+  --border-chip: #dfd2f2;
+  --accent-lavender: #9e7ec8;
+  --plum-primary: #5b3272;
+  --plum-hover: #452459;
+  --text-plum: #24172d;
+  --text-muted: #665574;
+}
+
+@layer base {
+  html {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    font-size: 16px;
+    background-color: var(--bg-pearl);
+    color: var(--text-plum);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: contain;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: linear-gradient(180deg, #f2ecfa 0%, #faf8fc 260px, #faf8fc 100%);
+    color: var(--text-plum);
+  }
+}
+
+.font-display {
+  font-family: "Playfair Display", Georgia, serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.shadow-pearl {
+  box-shadow:
+    0 6px 22px -8px rgba(91, 50, 114, 0.11),
+    0 1px 3px rgba(36, 23, 45, 0.04);
+}
+
+.shadow-plum-lg {
+  box-shadow: 0 12px 28px -8px rgba(91, 50, 114, 0.42);
+}
+
+.safe-top {
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+
+.safe-bottom {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+/* Hide scrollbars cleanly in horizontal date strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

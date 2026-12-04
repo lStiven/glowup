@@ -1,0 +1,35 @@
+{
+  "name": "Mi Agenda (Rust + React + AWS SAM)",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "remoteUser": "vscode",
+  "mounts": [
+    "source=mi-agenda-cargo-cache,target=/usr/local/cargo/registry,type=volume",
+    "source=mi-agenda-aws-config,target=/home/vscode/.aws,type=volume"
+  ],
+  "forwardPorts": [5173, 9000],
+  "portsAttributes": {
+    "5173": {
+      "label": "Frontend Vite",
+      "onAutoForward": "notify"
+    },
+    "9000": {
+      "label": "Backend Rust Lambda",
+      "onAutoForward": "silent"
+    }
+  },
+  "postCreateCommand": "sed -i 's/\\r$//' .devcontainer/post-create.sh && bash .devcontainer/post-create.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "tamasfe.even-better-toml",
+        "bradlc.vscode-tailwindcss",
+        "redhat.vscode-yaml",
+        "amazonwebservices.aws-toolkit-vscode"
+      ]
+    }
+  }
+}

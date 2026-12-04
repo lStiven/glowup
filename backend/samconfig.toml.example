@@ -1,0 +1,10 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "mi-agenda-salon"
+resolve_s3 = true
+s3_prefix = "mi-agenda-salon"
+region = "us-east-1"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+parameter_overrides = "AppPin=\"1234\" TokenSecret=\"cambia-este-secreto-por-uno-muy-largo\" AllowedOrigin=\"*\""
