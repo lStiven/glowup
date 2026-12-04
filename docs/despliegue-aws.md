@@ -68,6 +68,15 @@ Durante `sam deploy --guided` te pedirá:
 - **AWS Region**: `us-east-1`
 - **Parameter TokenSecret**: pega el secreto generado en el Paso 2.
 - **Parameter AllowedOrigin**: `*` al principio; luego actualízalo a tu URL exacta de Cloudflare Pages (ej. `https://glowup.pages.dev`).
+- **Parameter GmailUser**: tu dirección de Gmail (ej. `tucorreo@gmail.com`), que enviará los códigos de 6 dígitos de recuperación de cuenta.
+- **Parameter GmailAppPassword**: la *contraseña de aplicación* de 16 caracteres de esa cuenta (ver abajo). Si dejas alguno vacío, la app funciona pero la recuperación por correo responderá error al intentar enviar.
+
+### Cómo crear la contraseña de aplicación de Gmail (sin dominio propio, `$0`)
+Los correos se envían por SMTP de Gmail (`smtp.gmail.com:465`), por lo que no se necesita Amazon SES ni dominio propio.
+1. Activa la **verificación en 2 pasos** en tu cuenta de Google (<https://myaccount.google.com/security>).
+2. Entra a <https://myaccount.google.com/apppasswords>, crea una contraseña de aplicación llamada `Mi Agenda` y copia los 16 caracteres (los espacios se ignoran).
+3. Pásala como `GmailAppPassword`. En GitHub Actions guárdala como **secret** `GMAIL_APP_PASSWORD` (y `GMAIL_USER` también como secret). Nunca la subas a Git.
+4. Límite: Gmail permite ~500 correos por día en cuentas gratuitas, más que suficiente para códigos de recuperación. Si revocas la contraseña en Google, la recuperación dejará de funcionar hasta crear otra.
 
 *(Puedes usar [backend/samconfig.toml.example](../backend/samconfig.toml.example) como referencia; nunca subas `backend/samconfig.toml` a Git).*
 

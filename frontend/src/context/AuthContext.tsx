@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { api } from '../api/client';
 import { getStoredToken, getStoredUser, saveStoredSession } from '../api/httpAdapter';
-import { AuthUser, LoginInput, RegisterInput } from '../types';
+import { AuthUser, LoginInput, RegisterInput, UpdateEmailInput } from '../types';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -9,6 +9,8 @@ interface AuthContextValue {
   isDemoMode: boolean;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
+  updateEmail: (input: UpdateEmailInput) => Promise<void>;
+  resetRecovery: (email: string, resetToken: string, newPin: string) => Promise<void>;
   logout: () => void;
 }
 
@@ -40,6 +42,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(session.user);
   }, []);
 
+  const updateEmail = useCallback(async (input: UpdateEmailInput) => {
+    const session = await api.updateEmail(input);
+    setUser(session.user);
+  }, []);
+
+  const resetRecovery = useCallback(async (email: string, resetToken: string, newPin: string) => {
+    const session = await api.resetRecovery(email, resetToken, newPin);
+    setUser(session.user);
+  }, []);
+
   const logout = useCallback(() => {
     saveStoredSession(null);
     setUser(null);
@@ -53,6 +65,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isDemoMode: api.isDemoMode,
         login,
         register,
+        updateEmail,
+        resetRecovery,
         logout,
       }}
     >

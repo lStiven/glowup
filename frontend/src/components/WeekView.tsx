@@ -1,3 +1,4 @@
+import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Appointment } from '../types';
 import {
@@ -7,6 +8,7 @@ import {
   getTodayISO,
   getWeekDatesISO,
 } from '../utils/dates';
+import { EASE_FLUID } from '../utils/motion';
 import { AppointmentCard } from './AppointmentCard';
 
 interface WeekViewProps {
@@ -48,7 +50,7 @@ export function WeekView({
             <button
               type="button"
               onClick={() => onChangeDate(today)}
-              className="mt-1 min-h-[48px] px-4 rounded-full text-[13px] font-bold cursor-pointer"
+              className="mt-1 min-h-[48px] px-4 rounded-full text-[13px] font-bold cursor-pointer transition-all duration-200 hover:shadow-sm active:scale-95"
               style={{
                 backgroundColor: 'var(--accent-soft)',
                 color: 'var(--accent)',
@@ -69,7 +71,13 @@ export function WeekView({
         </button>
       </div>
 
-      <div className="space-y-4">
+      <motion.div
+        key={weekDates[0]}
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, ease: EASE_FLUID }}
+        className="space-y-4"
+      >
         {weekDates.map((dateISO) => {
           const dayAppts = appointments
             .filter((a) => a.date === dateISO && a.status !== 'cancelled')
@@ -107,7 +115,7 @@ export function WeekView({
                 <button
                   type="button"
                   onClick={() => onOpenDay(dateISO)}
-                  className="w-full text-left rounded-[14px] px-4 py-3 text-[14px] cursor-pointer transition-opacity hover:opacity-80"
+                  className="w-full text-left rounded-[14px] px-4 py-3 text-[14px] cursor-pointer border border-transparent transition-all duration-200 hover:border-[var(--border-hover)] hover:shadow-sm active:scale-[0.99]"
                   style={{
                     backgroundColor: 'var(--bg-subtle)',
                     color: 'var(--text-muted)',
@@ -119,7 +127,7 @@ export function WeekView({
             </section>
           );
         })}
-      </div>
+      </motion.div>
     </div>
   );
 }

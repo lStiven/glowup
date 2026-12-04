@@ -83,6 +83,8 @@ jobs:
           STACK_NAME: ${{ vars.SAM_STACK_NAME || 'mi-agenda-salon' }}
           TOKEN_SECRET: ${{ secrets.TOKEN_SECRET }}
           ALLOWED_ORIGIN: ${{ vars.ALLOWED_ORIGIN || '*' }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: |
           sam deploy \
             --stack-name "$STACK_NAME" \
@@ -90,4 +92,4 @@ jobs:
             --capabilities CAPABILITY_IAM \
             --no-confirm-changeset \
             --no-fail-on-empty-changeset \
-            --parameter-overrides "TokenSecret=$TOKEN_SECRET" "AllowedOrigin=$ALLOWED_ORIGIN"
+            --parameter-overrides "TokenSecret=$TOKEN_SECRET" "AllowedOrigin=$ALLOWED_ORIGIN" "GmailUser=$GMAIL_USER" "GmailAppPassword=$GMAIL_APP_PASSWORD"

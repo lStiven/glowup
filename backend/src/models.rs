@@ -112,6 +112,8 @@ pub struct StatusUpdateInput {
 pub struct PublicUser {
     pub id: String,
     pub username: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
     pub salon_name: String,
 }
 
@@ -119,6 +121,7 @@ pub struct PublicUser {
 pub struct UserAccount {
     pub id: String,
     pub username: String,
+    pub email: Option<String>,
     pub salon_name: String,
     pub pin_hash: String,
     pub created_at: String,
@@ -130,6 +133,7 @@ impl UserAccount {
         PublicUser {
             id: self.id.clone(),
             username: self.username.clone(),
+            email: self.email.clone(),
             salon_name: self.salon_name.clone(),
         }
     }
@@ -141,6 +145,8 @@ pub struct RegisterInput {
     #[serde(default)]
     pub username: String,
     #[serde(default)]
+    pub email: String,
+    #[serde(default)]
     pub pin: String,
     #[serde(default)]
     pub salon_name: String,
@@ -149,10 +155,59 @@ pub struct RegisterInput {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoginInput {
-    #[serde(default)]
-    pub username: String,
+    #[serde(default, alias = "username", alias = "email")]
+    pub identifier: String,
     #[serde(default)]
     pub pin: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateEmailInput {
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub current_pin: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryRequestInput {
+    #[serde(default)]
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryVerifyInput {
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryResetInput {
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub reset_token: String,
+    #[serde(default)]
+    pub new_pin: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct RecoveryChallenge {
+    pub email: String,
+    pub user_id: String,
+    pub username: String,
+    pub code_hash: String,
+    pub reset_nonce: Option<String>,
+    pub attempts: u32,
+    pub created_at_ms: i64,
+    pub expires_at_ms: i64,
+    pub ttl: i64,
 }
 
 #[derive(Debug)]
@@ -359,6 +414,100 @@ pub fn validate_username(raw: &str) -> Result<String, AppError> {
     Ok(username)
 }
 
+/// Normalizes an email address to trimmed lowercase form.
+pub fn normalize_email(raw: &str) -> String {
+    raw.trim().to_lowercase()
+}
+
+/// Validates and normalizes an email address.
+pub fn validate_email(raw: &str) -> Result<String, AppError> {
+    let email = normalize_email(raw);
+    let invalid = || AppError::Validation("Ingresa un correo electrónico válido.".to_string());
+
+    if email.len() < 5
+        || email.len() > 254
+        || email.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(invalid());
+    }
+
+    let Some((local, domain)) = email.split_once('@') else {
+        return Err(invalid());
+    };
+    if domain.contains('@') {
+        return Err(invalid());
+    }
+
+    if local.is_empty()
+        || local.len() > 64
+        || local.starts_with('.')
+        || local.ends_with('.')
+        || local.contains("..")
+        || !local.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || matches!(
+                    c,
+                    '.' | '_'
+                        | '-'
+                        | '+'
+                        | '!'
+                        | '#'
+                        | '$'
+                        | '%'
+                        | '&'
+                        | '\''
+                        | '*'
+                        | '/'
+                        | '='
+                        | '?'
+                        | '^'
+                        | '`'
+                        | '{'
+                        | '|'
+                        | '}'
+                        | '~'
+                )
+        })
+    {
+        return Err(invalid());
+    }
+
+    if domain.len() < 3 || domain.len() > 253 || !domain.contains('.') {
+        return Err(invalid());
+    }
+
+    let labels: Vec<&str> = domain.split('.').collect();
+    if labels.iter().any(|label| {
+        label.is_empty()
+            || label.len() > 63
+            || label.starts_with('-')
+            || label.ends_with('-')
+            || !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    }) {
+        return Err(invalid());
+    }
+
+    let Some(tld) = labels.last() else {
+        return Err(invalid());
+    };
+    if tld.len() < 2 || !tld.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Err(invalid());
+    }
+
+    Ok(email)
+}
+
+/// Validates a 6-digit recovery verification code.
+pub fn validate_recovery_code(raw: &str) -> Result<String, AppError> {
+    let code = raw.trim().to_string();
+    if code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
+        return Err(AppError::Validation(
+            "Ingresa el código de 6 dígitos que enviamos a tu correo.".to_string(),
+        ));
+    }
+    Ok(code)
+}
+
 /// Validates a numeric PIN of 4 to 6 digits.
 pub fn validate_pin(raw: &str) -> Result<String, AppError> {
     let pin = raw.trim().to_string();
@@ -373,6 +522,7 @@ pub fn validate_pin(raw: &str) -> Result<String, AppError> {
 /// Validates and normalizes user registration input.
 pub fn validate_register_input(input: RegisterInput) -> Result<RegisterInput, AppError> {
     let username = validate_username(&input.username)?;
+    let email = validate_email(&input.email)?;
     let pin = validate_pin(&input.pin)?;
     let trimmed_salon = input.salon_name.trim();
     let salon_name = if trimmed_salon.is_empty() {
@@ -387,19 +537,32 @@ pub fn validate_register_input(input: RegisterInput) -> Result<RegisterInput, Ap
 
     Ok(RegisterInput {
         username,
+        email,
         pin,
         salon_name,
     })
 }
 
-/// Validates and normalizes login input.
+/// Validates and normalizes login input (accepts username or email).
 pub fn validate_login_input(input: LoginInput) -> Result<LoginInput, AppError> {
-    let username = normalize_username(&input.username);
+    let identifier = input.identifier.trim().to_lowercase();
     let pin = input.pin.trim().to_string();
-    if username.is_empty() || pin.is_empty() {
+    if identifier.is_empty() || pin.is_empty() {
         return Err(AppError::Validation(
-            "Ingresa tu nombre de usuario y tu PIN.".to_string(),
+            "Ingresa tu usuario o correo y tu PIN.".to_string(),
         ));
     }
-    Ok(LoginInput { username, pin })
+    Ok(LoginInput { identifier, pin })
+}
+
+/// Validates and normalizes email update input.
+pub fn validate_update_email_input(input: UpdateEmailInput) -> Result<UpdateEmailInput, AppError> {
+    let email = validate_email(&input.email)?;
+    let current_pin = input.current_pin.trim().to_string();
+    if current_pin.is_empty() {
+        return Err(AppError::Validation(
+            "Ingresa tu PIN actual para confirmar el cambio.".to_string(),
+        ));
+    }
+    Ok(UpdateEmailInput { email, current_pin })
 }

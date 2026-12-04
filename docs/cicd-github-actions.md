@@ -44,7 +44,7 @@ Ve a tu repositorio en GitHub → **Settings** → **Environments** → **New en
 Dentro de **Settings → Environments → `prod`** (o en **Settings → Secrets and variables → Actions** filtrando por el environment `prod`):
 
 ### 3.1 `Environment secrets` → `Add environment secret`
-Crea estos **6 secretos**:
+Crea estos **8 secretos**:
 
 | Nombre | Qué pegar | Usado por |
 | :--- | :--- | :--- |
@@ -54,6 +54,8 @@ Crea estos **6 secretos**:
 | `AWS_ACCESS_KEY_ID` | Access Key ID del usuario IAM `mi-agenda-deployer` | Backend |
 | `AWS_SECRET_ACCESS_KEY` | Secret Access Key del usuario IAM `mi-agenda-deployer` | Backend |
 | `TOKEN_SECRET` | La cadena aleatoria generada con `openssl rand -hex 32` | Backend |
+| `GMAIL_USER` | Dirección de Gmail que envía los códigos de recuperación (ej. `tucorreo@gmail.com`) | Backend |
+| `GMAIL_APP_PASSWORD` | Contraseña de aplicación de Google de 16 caracteres ([cómo crearla](despliegue-aws.md#cómo-crear-la-contraseña-de-aplicación-de-gmail-sin-dominio-propio-0)) | Backend |
 
 ### 3.2 `Environment variables` → `Add environment variable`
 Crea las variables que quieras personalizar *(si las omites, usan el valor por defecto)*:

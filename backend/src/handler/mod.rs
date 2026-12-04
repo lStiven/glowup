@@ -1,12 +1,13 @@
+mod auth;
+
 use chrono::Utc;
 use lambda_http::{Body, Request, RequestExt, Response};
 use serde_json::{json, Value};
 
-use crate::auth::{hash_pin, sign_token, verify_pin_hash, verify_token};
+use crate::auth::verify_token;
 use crate::models::{
-    is_valid_date, validate_appointment_input, validate_client_input, validate_login_input,
-    validate_register_input, AppError, AppointmentInput, ClientInput, LoginInput, RegisterInput,
-    StatusUpdateInput,
+    is_valid_date, validate_appointment_input, validate_client_input, AppError, AppointmentInput,
+    ClientInput, StatusUpdateInput,
 };
 use crate::repo::SalonRepository;
 use crate::services::SalonService;
@@ -17,7 +18,7 @@ pub struct HandlerConfig {
     pub allowed_origin: String,
 }
 
-fn json_response(status: u16, body: Value, origin: &str) -> Response<Body> {
+pub(crate) fn json_response(status: u16, body: Value, origin: &str) -> Response<Body> {
     Response::builder()
         .status(status)
         .header("Content-Type", "application/json; charset=utf-8")
@@ -34,7 +35,7 @@ fn json_response(status: u16, body: Value, origin: &str) -> Response<Body> {
         .expect("valid HTTP response")
 }
 
-fn parse_body<T: serde::de::DeserializeOwned>(req: &Request) -> Result<T, AppError> {
+pub(crate) fn parse_body<T: serde::de::DeserializeOwned>(req: &Request) -> Result<T, AppError> {
     let bytes = match req.body() {
         Body::Empty => &b"{}"[..],
         Body::Text(s) if s.trim().is_empty() => &b"{}"[..],
@@ -79,7 +80,7 @@ fn extract_query_param(req: &Request, key: &str) -> Option<String> {
     None
 }
 
-fn map_error(err: AppError, origin: &str) -> Response<Body> {
+pub(crate) fn map_error(err: AppError, origin: &str) -> Response<Body> {
     match err {
         AppError::Validation(msg) => json_response(400, json!({ "error": msg }), origin),
         AppError::Conflict(msg) => json_response(409, json!({ "error": msg }), origin),
@@ -135,68 +136,9 @@ pub async fn route_request<R: SalonRepository>(
         return json_response(200, json!({ "ok": true }), origin);
     }
 
-    if method == "POST" && path == "/auth/register" {
-        let raw_input = match parse_body::<RegisterInput>(&req) {
-            Ok(p) => p,
-            Err(e) => return map_error(e, origin),
-        };
-        let input = match validate_register_input(raw_input) {
-            Ok(v) => v,
-            Err(e) => return map_error(e, origin),
-        };
-        let pin_hash = hash_pin(&input.pin);
-        let account = match service
-            .register_user(&input.username, &input.salon_name, &pin_hash)
-            .await
-        {
-            Ok(u) => u,
-            Err(e) => return map_error(e, origin),
-        };
-        let public_user = account.to_public();
-        let (token, expires_at) = sign_token(
-            &public_user,
-            &config.token_secret,
-            Utc::now().timestamp_millis(),
-        );
-        return json_response(
-            201,
-            json!({ "token": token, "expiresAt": expires_at, "user": public_user }),
-            origin,
-        );
-    }
-
-    if method == "POST" && path == "/auth/login" {
-        let raw_input = match parse_body::<LoginInput>(&req) {
-            Ok(p) => p,
-            Err(e) => return map_error(e, origin),
-        };
-        let input = match validate_login_input(raw_input) {
-            Ok(v) => v,
-            Err(e) => return map_error(e, origin),
-        };
-        let account = match service.find_user_by_username(&input.username).await {
-            Ok(Some(u)) => u,
-            Ok(None) => {
-                return json_response(401, json!({ "error": "Usuario o PIN incorrecto." }), origin);
-            }
-            Err(e) => return map_error(e, origin),
-        };
-
-        if !verify_pin_hash(&input.pin, &account.pin_hash) {
-            return json_response(401, json!({ "error": "Usuario o PIN incorrecto." }), origin);
-        }
-
-        let public_user = account.to_public();
-        let (token, expires_at) = sign_token(
-            &public_user,
-            &config.token_secret,
-            Utc::now().timestamp_millis(),
-        );
-        return json_response(
-            200,
-            json!({ "token": token, "expiresAt": expires_at, "user": public_user }),
-            origin,
-        );
+    if let Some(resp) = auth::handle_public_auth(&method, path, &req, service, config, origin).await
+    {
+        return resp;
     }
 
     // Require valid Bearer token for all remaining endpoints
@@ -218,12 +160,12 @@ pub async fn route_request<R: SalonRepository>(
     let user_id = auth_user.user_id.as_str();
 
     let result: Result<Response<Body>, AppError> = async {
-        if path == "/auth/me" && method == "GET" {
-            return Ok(json_response(
-                200,
-                json!({ "user": auth_user.to_public() }),
-                origin,
-            ));
+        if let Some(resp) = auth::handle_authenticated_auth(
+            &method, path, &req, &auth_user, service, config, origin,
+        )
+        .await?
+        {
+            return Ok(resp);
         }
 
         // /appointments

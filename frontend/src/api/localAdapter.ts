@@ -8,6 +8,7 @@ import {
   LoginInput,
   RegisterInput,
   SalonApi,
+  UpdateEmailInput,
 } from '../types';
 import {
   addDaysISO,
@@ -20,10 +21,29 @@ import { getStoredUser, saveStoredSession, UnauthorizedError } from './httpAdapt
 const DATA_STORAGE_KEY = 'mi_agenda_demo_multi_v2';
 const DEMO_USER_ID = 'demo-user-1';
 const DEMO_USERNAME = 'demo';
+const DEMO_EMAIL = 'demo@miagenda.local';
 const DEMO_PIN = '1234';
+const RECOVERY_CODE_TTL_MS = 15 * 60 * 1000;
+const RESET_TOKEN_TTL_MS = 10 * 60 * 1000;
+const RESEND_COOLDOWN_MS = 60 * 1000;
+const MAX_RECOVERY_ATTEMPTS = 5;
+const GENERIC_LOGIN_ERROR = 'Credenciales incorrectas. Verifica tus datos e inténtalo de nuevo.';
+const GENERIC_RECOVERY_REQUEST_MSG =
+  'Si ese correo está asociado a una cuenta, te enviamos un código de 6 dígitos. Revisa tu bandeja de entrada o correo no deseado.';
 
 interface StoredLocalUser extends AuthUser {
   pin: string;
+}
+
+interface LocalRecoveryChallenge {
+  email: string;
+  userId: string;
+  username: string;
+  code: string;
+  resetNonce?: string;
+  attempts: number;
+  createdAtMs: number;
+  expiresAtMs: number;
 }
 
 interface UserStore {
@@ -34,6 +54,7 @@ interface UserStore {
 interface MultiUserLocalStore {
   users: StoredLocalUser[];
   dataByUser: Record<string, UserStore>;
+  recoveryChallenges?: Record<string, LocalRecoveryChallenge>;
 }
 
 function normalizeName(name: string): string {
@@ -51,6 +72,27 @@ function normalizePhone(phone: string): string {
 
 function normalizeUsername(username: string): string {
   return username.trim().toLowerCase();
+}
+
+function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+function validateEmail(raw: string): string {
+  const email = normalizeEmail(raw);
+  if (
+    email.length < 5 ||
+    email.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email) ||
+    email.includes('..')
+  ) {
+    throw new Error('Ingresa un correo electrónico válido.');
+  }
+  const [local] = email.split('@');
+  if (!local || local.startsWith('.') || local.endsWith('.')) {
+    throw new Error('Ingresa un correo electrónico válido.');
+  }
+  return email;
 }
 
 function validateUsername(raw: string): string {
@@ -250,6 +292,7 @@ function seedMultiStore(): MultiUserLocalStore {
       {
         id: DEMO_USER_ID,
         username: DEMO_USERNAME,
+        email: DEMO_EMAIL,
         salonName: (import.meta.env.VITE_SALON_NAME || 'Mi Agenda').trim(),
         pin: DEMO_PIN,
       },
@@ -257,6 +300,7 @@ function seedMultiStore(): MultiUserLocalStore {
     dataByUser: {
       [DEMO_USER_ID]: seedDemoUserData(),
     },
+    recoveryChallenges: {},
   };
 }
 
@@ -266,9 +310,16 @@ function readMultiStore(): MultiUserLocalStore {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<MultiUserLocalStore>;
       if (Array.isArray(parsed.users) && parsed.dataByUser && typeof parsed.dataByUser === 'object') {
+        const users = parsed.users.map((u) =>
+          u.id === DEMO_USER_ID && !u.email ? { ...u, email: DEMO_EMAIL } : u
+        );
         return {
-          users: parsed.users,
+          users,
           dataByUser: parsed.dataByUser,
+          recoveryChallenges:
+            parsed.recoveryChallenges && typeof parsed.recoveryChallenges === 'object'
+              ? parsed.recoveryChallenges
+              : {},
         };
       }
     }
@@ -354,6 +405,7 @@ export function createLocalAdapter(): SalonApi {
 
     async register(input: RegisterInput) {
       const username = validateUsername(input.username);
+      const email = validateEmail(input.email);
       const pin = validatePin(input.pin);
       const trimmedSalon = (input.salonName ?? '').trim();
       const salonName = trimmedSalon || 'Mi Agenda';
@@ -362,13 +414,16 @@ export function createLocalAdapter(): SalonApi {
       }
 
       const multi = readMultiStore();
-      if (multi.users.some((u) => u.username === username)) {
-        throw new Error('Ese nombre de usuario ya está registrado. Elige otro.');
+      if (multi.users.some((u) => u.username === username || u.email === email)) {
+        throw new Error(
+          'Ese usuario o correo ya está registrado. Prueba con otro o recupera tu cuenta.'
+        );
       }
 
       const newUser: StoredLocalUser = {
         id: createId(),
         username,
+        email,
         salonName,
         pin,
       };
@@ -379,6 +434,7 @@ export function createLocalAdapter(): SalonApi {
       const publicUser: AuthUser = {
         id: newUser.id,
         username: newUser.username,
+        email: newUser.email,
         salonName: newUser.salonName,
       };
       const token = `demo-token-${newUser.id}-${Date.now()}`;
@@ -388,27 +444,187 @@ export function createLocalAdapter(): SalonApi {
     },
 
     async login(input: LoginInput) {
-      const username = normalizeUsername(input.username);
+      const identifier = input.identifier.trim().toLowerCase();
       const pin = input.pin.trim();
-      if (!username || !pin) {
-        throw new Error('Ingresa tu nombre de usuario y tu PIN.');
+      if (!identifier || !pin) {
+        throw new Error('Ingresa tu usuario o correo y tu PIN.');
       }
 
       const multi = readMultiStore();
-      const matched = multi.users.find((u) => u.username === username && u.pin === pin);
+      const matched = multi.users.find((u) =>
+        identifier.includes('@')
+          ? u.email === identifier && u.pin === pin
+          : u.username === identifier && u.pin === pin
+      );
       if (!matched) {
-        throw new Error('Usuario o PIN incorrecto.');
+        throw new Error(GENERIC_LOGIN_ERROR);
       }
 
       const publicUser: AuthUser = {
         id: matched.id,
         username: matched.username,
+        email: matched.email,
         salonName: matched.salonName,
       };
       const token = `demo-token-${matched.id}-${Date.now()}`;
       const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
       saveStoredSession({ token, user: publicUser });
       return { token, expiresAt, user: publicUser };
+    },
+
+    async updateEmail(input: UpdateEmailInput) {
+      const userId = requireActiveUserId();
+      const email = validateEmail(input.email);
+      const currentPin = input.currentPin.trim();
+      if (!currentPin) {
+        throw new Error('Ingresa tu PIN actual para confirmar el cambio.');
+      }
+
+      const multi = readMultiStore();
+      const idx = multi.users.findIndex((u) => u.id === userId);
+      if (idx === -1) {
+        throw new UnauthorizedError();
+      }
+      if (multi.users[idx].pin !== currentPin) {
+        throw new Error('El PIN actual no es correcto.');
+      }
+      if (multi.users.some((u) => u.id !== userId && u.email === email)) {
+        throw new Error(
+          'No fue posible asociar ese correo. Verifica que no esté en uso en otra cuenta.'
+        );
+      }
+
+      multi.users[idx] = { ...multi.users[idx], email };
+      writeMultiStore(multi);
+
+      const updated = multi.users[idx];
+      const publicUser: AuthUser = {
+        id: updated.id,
+        username: updated.username,
+        email: updated.email,
+        salonName: updated.salonName,
+      };
+      const token = `demo-token-${updated.id}-${Date.now()}`;
+      const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+      saveStoredSession({ token, user: publicUser });
+      return { token, expiresAt, user: publicUser };
+    },
+
+    async requestRecovery(rawEmail: string) {
+      const email = validateEmail(rawEmail);
+      const multi = readMultiStore();
+      const matched = multi.users.find((u) => u.email === email);
+      if (!matched) {
+        return { message: GENERIC_RECOVERY_REQUEST_MSG };
+      }
+
+      const challenges = multi.recoveryChallenges ?? {};
+      const nowMs = Date.now();
+      const existing = challenges[email];
+      if (existing && nowMs - existing.createdAtMs < RESEND_COOLDOWN_MS && existing.expiresAtMs > nowMs) {
+        return {
+          message: GENERIC_RECOVERY_REQUEST_MSG,
+          demoCode: existing.code || undefined,
+        };
+      }
+
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      challenges[email] = {
+        email,
+        userId: matched.id,
+        username: matched.username,
+        code,
+        attempts: 0,
+        createdAtMs: nowMs,
+        expiresAtMs: nowMs + RECOVERY_CODE_TTL_MS,
+      };
+      multi.recoveryChallenges = challenges;
+      writeMultiStore(multi);
+
+      return {
+        message: GENERIC_RECOVERY_REQUEST_MSG,
+        demoCode: code,
+      };
+    },
+
+    async verifyRecovery(rawEmail: string, rawCode: string) {
+      const email = validateEmail(rawEmail);
+      const code = rawCode.trim();
+      if (!/^\d{6}$/.test(code)) {
+        throw new Error('Ingresa el código de 6 dígitos que enviamos a tu correo.');
+      }
+
+      const multi = readMultiStore();
+      const challenges = multi.recoveryChallenges ?? {};
+      const challenge = challenges[email];
+      const nowMs = Date.now();
+      const invalidMsg = 'El código es inválido o expiró. Solicita uno nuevo.';
+
+      if (!challenge || nowMs > challenge.expiresAtMs || challenge.attempts >= MAX_RECOVERY_ATTEMPTS || !challenge.code) {
+        throw new Error(invalidMsg);
+      }
+
+      if (challenge.code !== code) {
+        challenge.attempts += 1;
+        if (challenge.attempts >= MAX_RECOVERY_ATTEMPTS) {
+          delete challenges[email];
+        } else {
+          challenges[email] = challenge;
+        }
+        multi.recoveryChallenges = challenges;
+        writeMultiStore(multi);
+        throw new Error(invalidMsg);
+      }
+
+      const resetNonce = createId();
+      challenges[email] = {
+        ...challenge,
+        code: '',
+        resetNonce,
+        expiresAtMs: nowMs + RESET_TOKEN_TTL_MS,
+      };
+      multi.recoveryChallenges = challenges;
+      writeMultiStore(multi);
+
+      return { resetToken: resetNonce, username: challenge.username };
+    },
+
+    async resetRecovery(rawEmail: string, resetToken: string, rawNewPin: string) {
+      const email = validateEmail(rawEmail);
+      const token = resetToken.trim();
+      const newPin = validatePin(rawNewPin);
+      const expiredMsg = 'Tu sesión de recuperación expiró. Solicita un nuevo código.';
+
+      const multi = readMultiStore();
+      const challenges = multi.recoveryChallenges ?? {};
+      const challenge = challenges[email];
+      const nowMs = Date.now();
+
+      if (!token || !challenge || nowMs > challenge.expiresAtMs || challenge.resetNonce !== token) {
+        throw new Error(expiredMsg);
+      }
+
+      const idx = multi.users.findIndex((u) => u.id === challenge.userId);
+      if (idx === -1) {
+        throw new Error(expiredMsg);
+      }
+
+      multi.users[idx] = { ...multi.users[idx], pin: newPin };
+      delete challenges[email];
+      multi.recoveryChallenges = challenges;
+      writeMultiStore(multi);
+
+      const updated = multi.users[idx];
+      const publicUser: AuthUser = {
+        id: updated.id,
+        username: updated.username,
+        email: updated.email,
+        salonName: updated.salonName,
+      };
+      const sessionToken = `demo-token-${updated.id}-${Date.now()}`;
+      const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+      saveStoredSession({ token: sessionToken, user: publicUser });
+      return { token: sessionToken, expiresAt, user: publicUser };
     },
 
     async listAppointments(fromDate: string, toDate: string) {

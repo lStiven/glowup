@@ -35,10 +35,11 @@ El crate `mi-agenda-backend` ([backend/Cargo.toml](../backend/Cargo.toml)) separ
 | :--- | :--- |
 | [backend/src/lib.rs](../backend/src/lib.rs) | Expone los módulos públicos para el binario `bootstrap` y los tests de integración. |
 | [backend/src/main.rs](../backend/src/main.rs) | Bootstrap del runtime Lambda (`lambda_http`), carga de variables de entorno e inyección de dependencias. |
-| [backend/src/handler.rs](../backend/src/handler.rs) | Transporte HTTP (`route_request`), CORS, extracción de `Bearer` token, despacho de rutas y mapeo de `AppError` a HTTP (`400/401/404/409/500`). |
-| [backend/src/services.rs](../backend/src/services.rs) | Lógica de negocio (`SalonService<R: SalonRepository>`): regla de 1 hora entre citas activas (`allowOverlap`), *upsert*/deduplicación de clientes, ordenamiento y validación de existencia (`404`). |
+| [backend/src/handler/](../backend/src/handler/mod.rs) | Transporte HTTP (`route_request`), CORS, extracción de `Bearer` token, despacho de rutas y mapeo de `AppError` a HTTP (`400/401/404/409/500`). |
+| [backend/src/services/](../backend/src/services/mod.rs) | Lógica de negocio (`SalonService<R: SalonRepository>`): regla de 1 hora entre citas activas (`allowOverlap`), *upsert*/deduplicación de clientes, ordenamiento y validación de existencia (`404`). |
 | [backend/src/models.rs](../backend/src/models.rs) | Entidades (`Appointment`, `Client`, `UserAccount`, `PublicUser`), DTOs en `camelCase`, validaciones de fecha/hora/PIN y `AppError`. |
 | [backend/src/auth.rs](../backend/src/auth.rs) | Hash de PIN con **PBKDF2-HMAC-SHA256** (60 000 iteraciones + salt aleatorio de 128 bits, comparación en tiempo constante con `subtle::ConstantTimeEq`) y tokens stateless **HMAC-SHA256** con vigencia de 365 días. |
+| [backend/src/mailer.rs](../backend/src/mailer.rs) | Puerto `EmailSender` y adaptador `GmailEmailSender` (SMTP de Gmail con contraseña de aplicación, vía `lettre`) para enviar los códigos de recuperación de cuenta. |
 | [backend/src/repo.rs](../backend/src/repo.rs) | Puerto `SalonRepository` (CRUD puro) y adaptador `DynamoSalonRepository` (única capa que conoce DynamoDB). |
 
 ### Tests de integración por dominio (`backend/tests/`)

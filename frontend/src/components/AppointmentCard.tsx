@@ -32,19 +32,13 @@ export function AppointmentCard({ appointment, selected = false, onSelect }: App
           onSelect(appointment);
         }
       }}
-      className="g-card rounded-[18px] p-3.5 flex items-center gap-3.5 cursor-pointer transition-all active:scale-[0.99]"
-      style={
-        selected
-          ? {
-              borderColor: 'var(--accent)',
-              boxShadow: '0 0 0 2px var(--accent)',
-            }
-          : undefined
-      }
+      className={`group g-card g-card-interactive rounded-[18px] p-3.5 flex items-center gap-3.5 cursor-pointer ${
+        selected ? 'g-card-selected' : ''
+      }`}
     >
       {/* Left time block */}
       <div
-        className="w-[76px] shrink-0 rounded-[14px] py-2.5 px-2 text-center"
+        className="w-[76px] shrink-0 rounded-[14px] py-2.5 px-2 text-center transition-transform duration-200 ease-out group-hover:scale-[1.03]"
         style={{
           backgroundColor: isCompleted ? 'var(--success-bg)' : 'var(--accent-soft)',
           color: isCompleted ? 'var(--success-text)' : 'var(--accent)',
@@ -108,7 +102,7 @@ export function AppointmentCard({ appointment, selected = false, onSelect }: App
           rel="noopener noreferrer"
           aria-label={`Escribir por WhatsApp a ${appointment.clientName}`}
           onClick={(e) => e.stopPropagation()}
-          className="w-12 h-12 shrink-0 rounded-full flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+          className="w-12 h-12 shrink-0 rounded-full flex items-center justify-center cursor-pointer transition-all duration-200 hover:scale-105 hover:shadow-md active:scale-95"
           style={{
             backgroundColor: 'var(--wa-bg)',
             color: 'var(--wa-text)',

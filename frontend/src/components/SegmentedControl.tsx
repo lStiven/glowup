@@ -1,4 +1,7 @@
+import { useId } from 'react';
+import { motion } from 'framer-motion';
 import { ViewMode } from '../types';
+import { SPRING_PILL } from '../utils/motion';
 
 interface SegmentedControlProps {
   value: ViewMode;
@@ -13,6 +16,7 @@ const OPTIONS: { id: ViewMode; label: string }[] = [
 ];
 
 export function SegmentedControl({ value, onChange, hideMonth = false }: SegmentedControlProps) {
+  const pillId = useId();
   const visible = hideMonth ? OPTIONS.filter((o) => o.id !== 'month') : OPTIONS;
 
   return (
@@ -31,13 +35,22 @@ export function SegmentedControl({ value, onChange, hideMonth = false }: Segment
             role="tab"
             aria-selected={active}
             onClick={() => onChange(opt.id)}
-            className="min-h-[48px] rounded-[11px] text-[15px] font-semibold cursor-pointer transition-all"
+            className="relative z-10 min-h-[48px] rounded-[11px] text-[15px] font-semibold cursor-pointer transition-colors duration-200"
             style={{
-              backgroundColor: active ? 'var(--bg-surface)' : 'transparent',
               color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-              boxShadow: active ? 'var(--card-shadow)' : 'none',
             }}
           >
+            {active && (
+              <motion.span
+                layoutId={`segmented-pill-${pillId}`}
+                transition={SPRING_PILL}
+                className="absolute inset-0 rounded-[11px] -z-10"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  boxShadow: 'var(--card-shadow)',
+                }}
+              />
+            )}
             {opt.label}
           </button>
         );

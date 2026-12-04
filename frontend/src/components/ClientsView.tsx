@@ -1,4 +1,5 @@
 import { FormEvent, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ChevronLeft,
   ChevronRight,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Appointment, Client, ClientInput } from '../types';
 import { formatLongDateES, formatShortDateES, formatTime12h } from '../utils/dates';
+import { EASE_FLUID } from '../utils/motion';
 import { buildTelUrl, buildWhatsAppDirectUrl } from '../utils/whatsapp';
 
 interface ClientsViewProps {
@@ -100,21 +102,27 @@ export function ClientsView({
     const telUrl = buildTelUrl(selectedClient.phone);
 
     return (
-      <div className="space-y-4">
+      <motion.div
+        key={selectedClient.id}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, ease: EASE_FLUID }}
+        className="space-y-4"
+      >
         <button
           type="button"
           onClick={() => {
             setSelectedClientId(null);
             setConfirmDelete(false);
           }}
-          className="min-h-[48px] inline-flex items-center gap-1.5 text-[15px] font-bold cursor-pointer"
+          className="min-h-[48px] inline-flex items-center gap-1.5 text-[15px] font-bold cursor-pointer transition-opacity hover:opacity-85"
           style={{ color: 'var(--accent)' }}
         >
           <ChevronLeft className="w-5 h-5" />
           <span>Volver a Clientes</span>
         </button>
 
-        <div className="g-card rounded-[20px] p-5 space-y-4">
+        <div className="g-card g-card-soft rounded-[20px] p-5 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-[22px] font-bold leading-tight break-words">
@@ -146,7 +154,7 @@ export function ClientsView({
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={`Escribir por WhatsApp a ${selectedClient.name}`}
-                className="w-12 h-12 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-12 h-12 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-all duration-200 hover:scale-105 hover:shadow-md active:scale-95"
                 style={{ backgroundColor: 'var(--wa-bg)', color: 'var(--wa-text)' }}
               >
                 <MessageCircle className="w-5 h-5" />
@@ -182,7 +190,7 @@ export function ClientsView({
             clientHistory.map((appt) => (
               <div
                 key={appt.id}
-                className="g-card rounded-[16px] p-3.5 flex items-center justify-between gap-3"
+                className="g-card g-card-soft rounded-[16px] p-3.5 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
                   <div className="text-[16px] font-semibold truncate">
@@ -214,7 +222,7 @@ export function ClientsView({
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
-              className="w-full min-h-[48px] rounded-[14px] flex items-center justify-center gap-2 font-semibold text-[15px] cursor-pointer"
+              className="w-full min-h-[48px] rounded-[14px] flex items-center justify-center gap-2 font-semibold text-[15px] cursor-pointer transition-all duration-200 hover:brightness-95 active:scale-[0.99]"
               style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-text)' }}
             >
               <Trash2 className="w-4 h-4" />
@@ -244,7 +252,7 @@ export function ClientsView({
                     setSelectedClientId(null);
                     setConfirmDelete(false);
                   }}
-                  className="min-h-[48px] rounded-[12px] font-bold text-[15px] cursor-pointer"
+                  className="min-h-[48px] rounded-[12px] font-bold text-[15px] cursor-pointer transition-all duration-200 hover:brightness-95 active:scale-[0.99]"
                   style={{
                     backgroundColor: 'var(--danger-solid)',
                     color: 'var(--danger-on)',
@@ -256,12 +264,18 @@ export function ClientsView({
             </div>
           )}
         </div>
-      </div>
+      </motion.div>
     );
   }
 
   return (
-    <div className="space-y-4">
+    <motion.div
+      key="client-list"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease: EASE_FLUID }}
+      className="space-y-4"
+    >
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search
@@ -286,40 +300,51 @@ export function ClientsView({
         </button>
       </div>
 
-      {addOpen && (
-        <form onSubmit={handleAddSubmit} className="g-card rounded-[20px] p-4 space-y-3">
-          <h3 className="text-[17px] font-bold">Nuevo cliente</h3>
-          <input
-            type="text"
-            required
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="Nombre completo *"
-            className="g-input w-full rounded-[14px] px-4"
-          />
-          <input
-            type="tel"
-            value={newPhone}
-            onChange={(e) => setNewPhone(e.target.value)}
-            placeholder="Teléfono (opcional)"
-            className="g-input w-full rounded-[14px] px-4 tabular-nums"
-          />
-          <textarea
-            rows={2}
-            value={newNotes}
-            onChange={(e) => setNewNotes(e.target.value)}
-            placeholder="Notas (tinte preferido, alergias...)"
-            className="g-input w-full rounded-[14px] p-3"
-          />
-          <button
-            type="submit"
-            disabled={saving}
-            className="g-btn-primary w-full rounded-[14px] text-[16px] cursor-pointer disabled:opacity-60"
+      <AnimatePresence initial={false}>
+        {addOpen && (
+          <motion.div
+            key="add-client-panel"
+            initial={{ opacity: 0, height: 0, y: -6 }}
+            animate={{ opacity: 1, height: 'auto', y: 0 }}
+            exit={{ opacity: 0, height: 0, y: -6 }}
+            transition={{ duration: 0.24, ease: EASE_FLUID }}
+            className="overflow-hidden"
           >
-            {saving ? 'Guardando…' : 'Guardar cliente'}
-          </button>
-        </form>
-      )}
+            <form onSubmit={handleAddSubmit} className="g-card g-card-soft rounded-[20px] p-4 space-y-3">
+              <h3 className="text-[17px] font-bold">Nuevo cliente</h3>
+              <input
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Nombre completo *"
+                className="g-input w-full rounded-[14px] px-4"
+              />
+              <input
+                type="tel"
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                placeholder="Teléfono (opcional)"
+                className="g-input w-full rounded-[14px] px-4 tabular-nums"
+              />
+              <textarea
+                rows={2}
+                value={newNotes}
+                onChange={(e) => setNewNotes(e.target.value)}
+                placeholder="Notas (tinte preferido, alergias...)"
+                className="g-input w-full rounded-[14px] p-3"
+              />
+              <button
+                type="submit"
+                disabled={saving}
+                className="g-btn-primary w-full rounded-[14px] text-[16px] cursor-pointer disabled:opacity-60"
+              >
+                {saving ? 'Guardando…' : 'Guardar cliente'}
+              </button>
+            </form>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="text-[14px] px-1" style={{ color: 'var(--text-secondary)' }}>
         {filtered.length} {filtered.length === 1 ? 'cliente' : 'clientes'} (se guardan
@@ -333,7 +358,7 @@ export function ClientsView({
               key={client.id}
               type="button"
               onClick={() => setSelectedClientId(client.id)}
-              className="g-card w-full text-left rounded-[18px] p-4 flex items-center justify-between gap-3 cursor-pointer transition-opacity hover:opacity-95"
+              className="group g-card g-card-interactive w-full text-left rounded-[18px] p-4 flex items-center justify-between gap-3 cursor-pointer"
             >
               <div className="min-w-0">
                 <div className="text-[17px] font-semibold truncate">{client.name}</div>
@@ -346,7 +371,7 @@ export function ClientsView({
                 </div>
               </div>
               <ChevronRight
-                className="w-5 h-5 shrink-0"
+                className="w-5 h-5 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5"
                 style={{ color: 'var(--text-muted)' }}
               />
             </button>
@@ -354,12 +379,12 @@ export function ClientsView({
         </div>
       ) : (
         <div
-          className="g-card rounded-[20px] p-6 text-center text-[15px]"
+          className="g-card g-card-soft rounded-[20px] p-6 text-center text-[15px]"
           style={{ color: 'var(--text-secondary)' }}
         >
           No encontramos clientes con esa búsqueda.
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

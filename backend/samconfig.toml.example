@@ -7,4 +7,4 @@ s3_prefix = "mi-agenda-salon"
 region = "us-east-1"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = true
-parameter_overrides = "TokenSecret=\"cambia-este-secreto-por-uno-muy-largo\" AllowedOrigin=\"*\""
+parameter_overrides = "TokenSecret=\"cambia-este-secreto-por-uno-muy-largo\" AllowedOrigin=\"*\" GmailUser=\"\" GmailAppPassword=\"\""

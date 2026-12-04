@@ -12,6 +12,15 @@ Parameters:
     Type: String
     Default: "*"
     Description: URL de Cloudflare Pages (por ejemplo https://mi-agenda.pages.dev) o * para pruebas
+  GmailUser:
+    Type: String
+    Default: ""
+    Description: Direccion de Gmail desde la que se envian los codigos de recuperacion
+  GmailAppPassword:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Contrasena de aplicacion de Google (16 caracteres) de la cuenta Gmail
 
 Globals:
   Function:
@@ -49,6 +58,9 @@ Resources:
               KeyType: RANGE
           Projection:
             ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
 
   SalonApi:
     Type: AWS::Serverless::HttpApi
@@ -79,6 +91,8 @@ Resources:
           TABLE_NAME: !Ref SalonCitasTable
           TOKEN_SECRET: !Ref TokenSecret
           ALLOWED_ORIGIN: !Ref AllowedOrigin
+          GMAIL_USER: !Ref GmailUser
+          GMAIL_APP_PASSWORD: !Ref GmailAppPassword
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref SalonCitasTable
@@ -107,6 +121,30 @@ Resources:
             ApiId: !Ref SalonApi
             Path: /auth/me
             Method: GET
+        AuthUpdateEmail:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /auth/email
+            Method: PUT
+        AuthRecoveryRequest:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /auth/recovery/request
+            Method: POST
+        AuthRecoveryVerify:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /auth/recovery/verify
+            Method: POST
+        AuthRecoveryReset:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SalonApi
+            Path: /auth/recovery/reset
+            Method: POST
         ListAppointments:
           Type: HttpApi
           Properties:

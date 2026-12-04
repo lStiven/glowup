@@ -1,45 +1,25 @@
+pub mod auth;
+
+use std::sync::Arc;
+
 use chrono::{SecondsFormat, Utc};
 use uuid::Uuid;
 
+use crate::mailer::EmailSender;
 use crate::models::{
     conflict_error_message, find_conflicting_appointment, normalize_name, normalize_phone_digits,
-    AppError, Appointment, AppointmentInput, AppointmentStatus, Client, ClientInput, UserAccount,
+    AppError, Appointment, AppointmentInput, AppointmentStatus, Client, ClientInput,
 };
 use crate::repo::SalonRepository;
 
 pub struct SalonService<R: SalonRepository> {
-    repo: R,
+    pub(crate) repo: R,
+    pub(crate) mailer: Arc<dyn EmailSender>,
 }
 
 impl<R: SalonRepository> SalonService<R> {
-    pub fn new(repo: R) -> Self {
-        Self { repo }
-    }
-
-    pub async fn register_user(
-        &self,
-        username: &str,
-        salon_name: &str,
-        pin_hash: &str,
-    ) -> Result<UserAccount, AppError> {
-        let now = now_iso();
-        let user = UserAccount {
-            id: Uuid::new_v4().to_string(),
-            username: username.to_string(),
-            salon_name: salon_name.to_string(),
-            pin_hash: pin_hash.to_string(),
-            created_at: now.clone(),
-            updated_at: now,
-        };
-        self.repo.create_user(&user).await?;
-        Ok(user)
-    }
-
-    pub async fn find_user_by_username(
-        &self,
-        username: &str,
-    ) -> Result<Option<UserAccount>, AppError> {
-        self.repo.find_user_by_username(username).await
+    pub fn new(repo: R, mailer: Arc<dyn EmailSender>) -> Self {
+        Self { repo, mailer }
     }
 
     pub async fn list_appointments(
@@ -321,6 +301,6 @@ impl<R: SalonRepository> SalonService<R> {
     }
 }
 
-fn now_iso() -> String {
+pub(crate) fn now_iso() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }

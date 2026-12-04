@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Appointment } from '../types';
 import {
@@ -10,6 +11,7 @@ import {
   parseLocalDate,
   WEEKDAYS_SHORT_MON_FIRST,
 } from '../utils/dates';
+import { EASE_FLUID } from '../utils/motion';
 import { AppointmentCard } from './AppointmentCard';
 
 interface MonthViewProps {
@@ -66,7 +68,7 @@ export function MonthView({
 
   return (
     <div className="space-y-4">
-      <div className="g-card rounded-[20px] p-4 space-y-3">
+      <div className="g-card g-card-soft rounded-[20px] p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -85,7 +87,7 @@ export function MonthView({
               <button
                 type="button"
                 onClick={() => onChangeDate(today)}
-                className="min-h-[48px] px-3 rounded-full text-[13px] font-bold cursor-pointer shrink-0 transition-opacity hover:opacity-90"
+                className="min-h-[48px] px-3 rounded-full text-[13px] font-bold cursor-pointer shrink-0 transition-all duration-200 hover:shadow-sm active:scale-95"
                 style={{
                   backgroundColor: 'var(--accent-soft)',
                   color: 'var(--accent)',
@@ -117,7 +119,13 @@ export function MonthView({
           ))}
         </div>
 
-        <div className="grid grid-cols-7 gap-1">
+        <motion.div
+          key={`${year}-${monthIndex}`}
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.18, ease: EASE_FLUID }}
+          className="grid grid-cols-7 gap-1"
+        >
           {cells.map((cell) => {
             const isSelected = cell.date === selectedDate;
             const isToday = cell.date === today;
@@ -130,7 +138,9 @@ export function MonthView({
                 type="button"
                 onClick={() => onChangeDate(cell.date)}
                 aria-label={`${formatLongDateES(cell.date)}, ${count} ${count === 1 ? 'cita' : 'citas'}`}
-                className="min-h-[48px] rounded-[14px] flex flex-col items-center justify-center cursor-pointer transition-all tabular-nums active:scale-95"
+                className={`min-h-[48px] rounded-[14px] flex flex-col items-center justify-center cursor-pointer transition-all duration-200 tabular-nums active:scale-95 ${
+                  !isSelected && !isToday ? 'g-day-cell' : ''
+                }`}
                 style={{
                   backgroundColor: isSelected
                     ? 'var(--accent)'
@@ -170,7 +180,7 @@ export function MonthView({
               </button>
             );
           })}
-        </div>
+        </motion.div>
       </div>
 
       {!compact && (
@@ -195,7 +205,7 @@ export function MonthView({
             </div>
           ) : (
             <div
-              className="g-card rounded-[18px] p-5 text-center text-[15px]"
+              className="g-card g-card-soft rounded-[18px] p-5 text-center text-[15px]"
               style={{ color: 'var(--text-secondary)' }}
             >
               No tienes citas para este día.

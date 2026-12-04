@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import {
   CalendarDays,
   Plus,
@@ -35,9 +36,11 @@ import {
   Client,
   ClientInput,
   NavTab,
+  UpdateEmailInput,
   ViewMode,
 } from './types';
 import { addDaysISO, addMonthsISO, formatLongDateES, getTodayISO } from './utils/dates';
+import { EASE_FLUID, SPRING_PILL } from './utils/motion';
 
 function normalizeSearch(s: string): string {
   return s
@@ -48,7 +51,8 @@ function normalizeSearch(s: string): string {
 }
 
 function AgendaShell() {
-  const { user, isAuthenticated, isDemoMode, login, register, logout } = useAuth();
+  const { user, isAuthenticated, isDemoMode, login, register, updateEmail, resetRecovery, logout } =
+    useAuth();
   const { salonNameOverride } = useTheme();
 
   const [activeTab, setActiveTab] = useState<NavTab>('agenda');
@@ -305,11 +309,21 @@ function AgendaShell() {
     }
   };
 
-  if (!isAuthenticated || !user) {
-    return <PinLockScreen isDemoMode={isDemoMode} onLogin={login} onRegister={register} />;
-  }
+  const handleUpdateEmail = async (input: UpdateEmailInput) => {
+    try {
+      await updateEmail(input);
+      showToast('Correo de recuperación guardado');
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLogout();
+      }
+      throw err;
+    }
+  };
 
   const renderMainSection = () => {
+    if (!user) return null;
+
     if (activeTab === 'clients') {
       return (
         <ClientsView
@@ -339,7 +353,9 @@ function AgendaShell() {
         <SettingsView
           accountSalonName={accountSalonName}
           username={user.username}
+          email={user.email}
           isDemoMode={isDemoMode}
+          onUpdateEmail={handleUpdateEmail}
           onOpenInstallGuide={() => setGuideOpen(true)}
           onLogout={handleLogout}
         />
@@ -392,7 +408,7 @@ function AgendaShell() {
               </div>
             ) : (
               <div
-                className="g-card rounded-[20px] p-6 text-center text-[15px]"
+                className="g-card g-card-soft rounded-[20px] p-6 text-center text-[15px]"
                 style={{ color: 'var(--text-secondary)' }}
               >
                 No encontramos citas con «{searchQuery}».
@@ -462,10 +478,32 @@ function AgendaShell() {
   };
 
   return (
-    <div
-      className="h-dvh flex flex-col overflow-hidden"
-      style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
-    >
+    <AnimatePresence mode="wait">
+      {!isAuthenticated || !user ? (
+        <motion.div
+          key="auth"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22, ease: EASE_FLUID }}
+        >
+          <PinLockScreen
+            isDemoMode={isDemoMode}
+            onLogin={login}
+            onRegister={register}
+            onResetRecovery={resetRecovery}
+          />
+        </motion.div>
+      ) : (
+        <motion.div
+          key="app"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22, ease: EASE_FLUID }}
+          className="h-dvh flex flex-col overflow-hidden"
+          style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
+        >
       {/* Offline banner */}
       {isOffline && (
         <div
@@ -509,7 +547,7 @@ function AgendaShell() {
               type="button"
               aria-label="Buscar citas"
               onClick={() => setSearchOpen((prev) => !prev)}
-              className="w-12 h-12 rounded-full flex items-center justify-center cursor-pointer"
+              className="w-12 h-12 rounded-full flex items-center justify-center cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
               style={{
                 backgroundColor: searchOpen ? 'var(--accent-soft)' : 'var(--bg-subtle)',
                 color: searchOpen ? 'var(--accent)' : 'var(--text-primary)',
@@ -522,7 +560,7 @@ function AgendaShell() {
             type="button"
             aria-label="Configuración"
             onClick={() => setActiveTab(activeTab === 'settings' ? 'agenda' : 'settings')}
-            className="w-12 h-12 rounded-full flex items-center justify-center cursor-pointer"
+            className="w-12 h-12 rounded-full flex items-center justify-center cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
             style={{
               backgroundColor: activeTab === 'settings' ? 'var(--accent-soft)' : 'var(--bg-subtle)',
               color: activeTab === 'settings' ? 'var(--accent)' : 'var(--text-primary)',
@@ -583,13 +621,22 @@ function AgendaShell() {
                       setActiveTab(id);
                       setSearchOpen(false);
                     }}
-                    className="w-full min-h-[48px] px-3.5 rounded-[14px] flex items-center gap-3 text-[16px] font-semibold cursor-pointer transition-colors"
+                    className={`relative z-10 w-full min-h-[48px] px-3.5 rounded-[14px] flex items-center gap-3 text-[16px] font-semibold cursor-pointer transition-colors duration-200 ${
+                      !active ? 'hover:bg-[var(--bg-subtle)]' : ''
+                    }`}
                     style={{
-                      backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
                       color: active ? 'var(--accent)' : 'var(--text-secondary)',
                     }}
                   >
-                    <Icon className="w-5 h-5" />
+                    {active && (
+                      <motion.span
+                        layoutId="desktop-sidebar-nav"
+                        transition={SPRING_PILL}
+                        className="absolute inset-0 rounded-[14px] -z-10"
+                        style={{ backgroundColor: 'var(--accent-soft)' }}
+                      />
+                    )}
+                    <Icon className="w-5 h-5 shrink-0" />
                     <span>{label}</span>
                   </button>
                 );
@@ -600,13 +647,22 @@ function AgendaShell() {
           <button
             type="button"
             onClick={() => setActiveTab('settings')}
-            className="w-full min-h-[48px] px-3.5 rounded-[14px] flex items-center gap-3 text-[15px] font-semibold cursor-pointer transition-colors"
+            className={`relative z-10 w-full min-h-[48px] px-3.5 rounded-[14px] flex items-center gap-3 text-[15px] font-semibold cursor-pointer transition-colors duration-200 ${
+              activeTab !== 'settings' ? 'hover:bg-[var(--bg-subtle)]' : ''
+            }`}
             style={{
-              backgroundColor: activeTab === 'settings' ? 'var(--accent-soft)' : 'transparent',
               color: activeTab === 'settings' ? 'var(--accent)' : 'var(--text-secondary)',
             }}
           >
-            <Settings className="w-5 h-5" />
+            {activeTab === 'settings' && (
+              <motion.span
+                layoutId="desktop-sidebar-nav"
+                transition={SPRING_PILL}
+                className="absolute inset-0 rounded-[14px] -z-10"
+                style={{ backgroundColor: 'var(--accent-soft)' }}
+              />
+            )}
+            <Settings className="w-5 h-5 shrink-0" />
             <span>Configuración</span>
           </button>
         </aside>
@@ -636,7 +692,14 @@ function AgendaShell() {
               )}
             </div>
 
-            {renderMainSection()}
+            <motion.div
+              key={`${activeTab}-${searchOpen ? 'search' : 'view'}`}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, ease: EASE_FLUID }}
+            >
+              {renderMainSection()}
+            </motion.div>
           </div>
         </main>
 
@@ -741,16 +804,20 @@ function AgendaShell() {
         hasMobileCtaBar={activeTab === 'agenda' && !searchOpen}
         onUndo={toast?.undoAction ? () => void toast.undoAction?.() : undefined}
       />
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <AgendaShell />
-      </AuthProvider>
-    </ThemeProvider>
+    <MotionConfig reducedMotion="user">
+      <ThemeProvider>
+        <AuthProvider>
+          <AgendaShell />
+        </AuthProvider>
+      </ThemeProvider>
+    </MotionConfig>
   );
 }

@@ -1,14 +1,43 @@
 use async_trait::async_trait;
-use aws_sdk_dynamodb::types::AttributeValue;
+use aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError;
+use aws_sdk_dynamodb::types::{
+    AttributeValue, Delete, Put, ReturnValue, TransactWriteItem, Update,
+};
 use aws_sdk_dynamodb::Client as DynamoClient;
 use std::collections::HashMap;
 
-use crate::models::{AppError, Appointment, AppointmentStatus, Client, UserAccount};
+use crate::models::{
+    AppError, Appointment, AppointmentStatus, Client, RecoveryChallenge, UserAccount,
+};
 
 #[async_trait]
 pub trait SalonRepository: Send + Sync {
     async fn create_user(&self, user: &UserAccount) -> Result<(), AppError>;
     async fn find_user_by_username(&self, username: &str) -> Result<Option<UserAccount>, AppError>;
+    async fn find_user_by_email(&self, email: &str) -> Result<Option<UserAccount>, AppError>;
+    async fn update_user_email(
+        &self,
+        username: &str,
+        user_id: &str,
+        old_email: Option<&str>,
+        new_email: &str,
+        updated_at: &str,
+    ) -> Result<(), AppError>;
+    async fn update_user_pin(
+        &self,
+        username: &str,
+        user_id: &str,
+        new_pin_hash: &str,
+        updated_at: &str,
+    ) -> Result<(), AppError>;
+
+    async fn get_recovery_challenge(
+        &self,
+        email: &str,
+    ) -> Result<Option<RecoveryChallenge>, AppError>;
+    async fn save_recovery_challenge(&self, challenge: &RecoveryChallenge) -> Result<(), AppError>;
+    async fn increment_recovery_attempts(&self, email: &str) -> Result<u32, AppError>;
+    async fn delete_recovery_challenge(&self, email: &str) -> Result<(), AppError>;
 
     async fn list_appointments(
         &self,
@@ -52,27 +81,43 @@ impl DynamoSalonRepository {
 #[async_trait]
 impl SalonRepository for DynamoSalonRepository {
     async fn create_user(&self, user: &UserAccount) -> Result<(), AppError> {
-        let result = self
-            .client
-            .put_item()
+        let user_put = Put::builder()
             .table_name(&self.table_name)
             .set_item(Some(user_to_item(user)))
             .condition_expression("attribute_not_exists(PK)")
+            .build()
+            .map_err(|e| AppError::Internal(format!("DynamoDB Put build error: {e}")))?;
+
+        let mut tx_items = vec![TransactWriteItem::builder().put(user_put).build()];
+
+        if let Some(email) = user.email.as_deref().filter(|e| !e.is_empty()) {
+            let email_put = Put::builder()
+                .table_name(&self.table_name)
+                .set_item(Some(email_index_item(user, email)))
+                .condition_expression("attribute_not_exists(PK)")
+                .build()
+                .map_err(|e| AppError::Internal(format!("DynamoDB Put build error: {e}")))?;
+            tx_items.push(TransactWriteItem::builder().put(email_put).build());
+        }
+
+        let result = self
+            .client
+            .transact_write_items()
+            .set_transact_items(Some(tx_items))
             .send()
             .await;
 
         match result {
             Ok(_) => Ok(()),
             Err(err) => {
-                if let Some(service_err) = err.as_service_error() {
-                    if service_err.is_conditional_check_failed_exception() {
-                        return Err(AppError::Conflict(
-                            "Ese nombre de usuario ya está registrado. Elige otro.".to_string(),
-                        ));
-                    }
+                if is_transaction_conditional_conflict(err.as_service_error()) {
+                    return Err(AppError::Conflict(
+                        "Ese usuario o correo ya está registrado. Prueba con otro o recupera tu cuenta."
+                            .to_string(),
+                    ));
                 }
                 Err(AppError::Internal(format!(
-                    "DynamoDB put_item error: {err}"
+                    "DynamoDB transact_write_items error: {err}"
                 )))
             }
         }
@@ -93,6 +138,225 @@ impl SalonRepository for DynamoSalonRepository {
             Some(item) => Ok(Some(item_to_user(item)?)),
             None => Ok(None),
         }
+    }
+
+    async fn find_user_by_email(&self, email: &str) -> Result<Option<UserAccount>, AppError> {
+        let res = self
+            .client
+            .get_item()
+            .table_name(&self.table_name)
+            .key("PK", AttributeValue::S("USER_EMAIL".to_string()))
+            .key("SK", AttributeValue::S(format!("EMAIL#{email}")))
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("DynamoDB get_item error: {e}")))?;
+
+        let Some(item) = res.item() else {
+            return Ok(None);
+        };
+        let Some(username) = item
+            .get("username")
+            .and_then(|v| v.as_s().ok())
+            .map(|s| s.as_str())
+            .filter(|s| !s.is_empty())
+        else {
+            return Ok(None);
+        };
+
+        self.find_user_by_username(username).await
+    }
+
+    async fn update_user_email(
+        &self,
+        username: &str,
+        user_id: &str,
+        old_email: Option<&str>,
+        new_email: &str,
+        updated_at: &str,
+    ) -> Result<(), AppError> {
+        let mut email_item = HashMap::new();
+        email_item.insert("PK".into(), AttributeValue::S("USER_EMAIL".into()));
+        email_item.insert("SK".into(), AttributeValue::S(format!("EMAIL#{new_email}")));
+        email_item.insert("entityType".into(), AttributeValue::S("USER_EMAIL".into()));
+        email_item.insert("userId".into(), AttributeValue::S(user_id.to_string()));
+        email_item.insert("username".into(), AttributeValue::S(username.to_string()));
+        email_item.insert("email".into(), AttributeValue::S(new_email.to_string()));
+        email_item.insert(
+            "createdAt".into(),
+            AttributeValue::S(updated_at.to_string()),
+        );
+
+        let put_new = Put::builder()
+            .table_name(&self.table_name)
+            .set_item(Some(email_item))
+            .condition_expression("attribute_not_exists(PK)")
+            .build()
+            .map_err(|e| AppError::Internal(format!("DynamoDB Put build error: {e}")))?;
+
+        let update_user = Update::builder()
+            .table_name(&self.table_name)
+            .key("PK", AttributeValue::S("USER".into()))
+            .key("SK", AttributeValue::S(format!("USERNAME#{username}")))
+            .update_expression("SET email = :email, updatedAt = :updatedAt")
+            .condition_expression("attribute_exists(PK) AND id = :userId")
+            .expression_attribute_values(":email", AttributeValue::S(new_email.to_string()))
+            .expression_attribute_values(":updatedAt", AttributeValue::S(updated_at.to_string()))
+            .expression_attribute_values(":userId", AttributeValue::S(user_id.to_string()))
+            .build()
+            .map_err(|e| AppError::Internal(format!("DynamoDB Update build error: {e}")))?;
+
+        let mut tx_items = vec![
+            TransactWriteItem::builder().put(put_new).build(),
+            TransactWriteItem::builder().update(update_user).build(),
+        ];
+
+        if let Some(prev) = old_email.filter(|e| !e.is_empty() && *e != new_email) {
+            let del_old = Delete::builder()
+                .table_name(&self.table_name)
+                .key("PK", AttributeValue::S("USER_EMAIL".into()))
+                .key("SK", AttributeValue::S(format!("EMAIL#{prev}")))
+                .build()
+                .map_err(|e| AppError::Internal(format!("DynamoDB Delete build error: {e}")))?;
+            tx_items.push(TransactWriteItem::builder().delete(del_old).build());
+        }
+
+        let result = self
+            .client
+            .transact_write_items()
+            .set_transact_items(Some(tx_items))
+            .send()
+            .await;
+
+        match result {
+            Ok(_) => Ok(()),
+            Err(err) => {
+                if is_transaction_conditional_conflict(err.as_service_error()) {
+                    return Err(AppError::Conflict(
+                        "No fue posible asociar ese correo. Verifica que no esté en uso en otra cuenta."
+                            .to_string(),
+                    ));
+                }
+                Err(AppError::Internal(format!(
+                    "DynamoDB update_user_email error: {err}"
+                )))
+            }
+        }
+    }
+
+    async fn update_user_pin(
+        &self,
+        username: &str,
+        user_id: &str,
+        new_pin_hash: &str,
+        updated_at: &str,
+    ) -> Result<(), AppError> {
+        let result = self
+            .client
+            .update_item()
+            .table_name(&self.table_name)
+            .key("PK", AttributeValue::S("USER".into()))
+            .key("SK", AttributeValue::S(format!("USERNAME#{username}")))
+            .update_expression("SET pinHash = :pinHash, updatedAt = :updatedAt")
+            .condition_expression("attribute_exists(PK) AND id = :userId")
+            .expression_attribute_values(":pinHash", AttributeValue::S(new_pin_hash.to_string()))
+            .expression_attribute_values(":updatedAt", AttributeValue::S(updated_at.to_string()))
+            .expression_attribute_values(":userId", AttributeValue::S(user_id.to_string()))
+            .send()
+            .await;
+
+        match result {
+            Ok(_) => Ok(()),
+            Err(err) => {
+                if let Some(service_err) = err.as_service_error() {
+                    if service_err.is_conditional_check_failed_exception() {
+                        return Err(AppError::NotFound("No se encontró la cuenta.".to_string()));
+                    }
+                }
+                Err(AppError::Internal(format!(
+                    "DynamoDB update_user_pin error: {err}"
+                )))
+            }
+        }
+    }
+
+    async fn get_recovery_challenge(
+        &self,
+        email: &str,
+    ) -> Result<Option<RecoveryChallenge>, AppError> {
+        let res = self
+            .client
+            .get_item()
+            .table_name(&self.table_name)
+            .key("PK", AttributeValue::S("RECOVERY".to_string()))
+            .key("SK", AttributeValue::S(format!("EMAIL#{email}")))
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("DynamoDB get_item error: {e}")))?;
+
+        match res.item() {
+            Some(item) => Ok(Some(item_to_recovery_challenge(item))),
+            None => Ok(None),
+        }
+    }
+
+    async fn save_recovery_challenge(&self, challenge: &RecoveryChallenge) -> Result<(), AppError> {
+        self.client
+            .put_item()
+            .table_name(&self.table_name)
+            .set_item(Some(recovery_challenge_to_item(challenge)))
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("DynamoDB put_item error: {e}")))?;
+        Ok(())
+    }
+
+    async fn increment_recovery_attempts(&self, email: &str) -> Result<u32, AppError> {
+        let result = self
+            .client
+            .update_item()
+            .table_name(&self.table_name)
+            .key("PK", AttributeValue::S("RECOVERY".to_string()))
+            .key("SK", AttributeValue::S(format!("EMAIL#{email}")))
+            .update_expression("ADD attempts :one")
+            .condition_expression("attribute_exists(PK)")
+            .expression_attribute_values(":one", AttributeValue::N("1".to_string()))
+            .return_values(ReturnValue::AllNew)
+            .send()
+            .await;
+
+        match result {
+            Ok(out) => {
+                let attempts = out
+                    .attributes()
+                    .and_then(|attrs| attrs.get("attempts"))
+                    .and_then(|v| v.as_n().ok())
+                    .and_then(|n| n.parse::<u32>().ok())
+                    .unwrap_or(1);
+                Ok(attempts)
+            }
+            Err(err) => {
+                if let Some(service_err) = err.as_service_error() {
+                    if service_err.is_conditional_check_failed_exception() {
+                        return Ok(u32::MAX);
+                    }
+                }
+                Err(AppError::Internal(format!(
+                    "DynamoDB increment_recovery_attempts error: {err}"
+                )))
+            }
+        }
+    }
+
+    async fn delete_recovery_challenge(&self, email: &str) -> Result<(), AppError> {
+        self.client
+            .delete_item()
+            .table_name(&self.table_name)
+            .key("PK", AttributeValue::S("RECOVERY".to_string()))
+            .key("SK", AttributeValue::S(format!("EMAIL#{email}")))
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("DynamoDB delete_item error: {e}")))?;
+        Ok(())
     }
 
     async fn list_appointments(
@@ -228,6 +492,31 @@ impl SalonRepository for DynamoSalonRepository {
     }
 }
 
+fn is_transaction_conditional_conflict(service_err: Option<&TransactWriteItemsError>) -> bool {
+    let Some(TransactWriteItemsError::TransactionCanceledException(tx_err)) = service_err else {
+        return false;
+    };
+    tx_err
+        .cancellation_reasons()
+        .iter()
+        .any(|r| r.code() == Some("ConditionalCheckFailed"))
+}
+
+fn email_index_item(user: &UserAccount, email: &str) -> HashMap<String, AttributeValue> {
+    let mut m = HashMap::new();
+    m.insert("PK".into(), AttributeValue::S("USER_EMAIL".into()));
+    m.insert("SK".into(), AttributeValue::S(format!("EMAIL#{email}")));
+    m.insert("entityType".into(), AttributeValue::S("USER_EMAIL".into()));
+    m.insert("userId".into(), AttributeValue::S(user.id.clone()));
+    m.insert("username".into(), AttributeValue::S(user.username.clone()));
+    m.insert("email".into(), AttributeValue::S(email.to_string()));
+    m.insert(
+        "createdAt".into(),
+        AttributeValue::S(user.created_at.clone()),
+    );
+    m
+}
+
 fn user_to_item(user: &UserAccount) -> HashMap<String, AttributeValue> {
     let mut m = HashMap::new();
     m.insert("PK".into(), AttributeValue::S("USER".into()));
@@ -238,6 +527,9 @@ fn user_to_item(user: &UserAccount) -> HashMap<String, AttributeValue> {
     m.insert("entityType".into(), AttributeValue::S("USER".into()));
     m.insert("id".into(), AttributeValue::S(user.id.clone()));
     m.insert("username".into(), AttributeValue::S(user.username.clone()));
+    if let Some(email) = user.email.as_deref().filter(|e| !e.is_empty()) {
+        m.insert("email".into(), AttributeValue::S(email.to_string()));
+    }
     m.insert(
         "salonName".into(),
         AttributeValue::S(user.salon_name.clone()),
@@ -265,6 +557,11 @@ fn item_to_user(item: &HashMap<String, AttributeValue>) -> Result<UserAccount, A
     Ok(UserAccount {
         id: get_s("id"),
         username: get_s("username"),
+        email: item
+            .get("email")
+            .and_then(|v| v.as_s().ok())
+            .cloned()
+            .filter(|e| !e.trim().is_empty()),
         salon_name: {
             let s = get_s("salonName");
             if s.is_empty() {
@@ -277,6 +574,82 @@ fn item_to_user(item: &HashMap<String, AttributeValue>) -> Result<UserAccount, A
         created_at: get_s("createdAt"),
         updated_at: get_s("updatedAt"),
     })
+}
+
+fn recovery_challenge_to_item(challenge: &RecoveryChallenge) -> HashMap<String, AttributeValue> {
+    let mut m = HashMap::new();
+    m.insert("PK".into(), AttributeValue::S("RECOVERY".into()));
+    m.insert(
+        "SK".into(),
+        AttributeValue::S(format!("EMAIL#{}", challenge.email)),
+    );
+    m.insert("entityType".into(), AttributeValue::S("RECOVERY".into()));
+    m.insert("email".into(), AttributeValue::S(challenge.email.clone()));
+    m.insert(
+        "userId".into(),
+        AttributeValue::S(challenge.user_id.clone()),
+    );
+    m.insert(
+        "username".into(),
+        AttributeValue::S(challenge.username.clone()),
+    );
+    m.insert(
+        "codeHash".into(),
+        AttributeValue::S(challenge.code_hash.clone()),
+    );
+    if let Some(nonce) = &challenge.reset_nonce {
+        m.insert("resetNonce".into(), AttributeValue::S(nonce.clone()));
+    }
+    m.insert(
+        "attempts".into(),
+        AttributeValue::N(challenge.attempts.to_string()),
+    );
+    m.insert(
+        "createdAtMs".into(),
+        AttributeValue::N(challenge.created_at_ms.to_string()),
+    );
+    m.insert(
+        "expiresAtMs".into(),
+        AttributeValue::N(challenge.expires_at_ms.to_string()),
+    );
+    m.insert("ttl".into(), AttributeValue::N(challenge.ttl.to_string()));
+    m
+}
+
+fn item_to_recovery_challenge(item: &HashMap<String, AttributeValue>) -> RecoveryChallenge {
+    let get_s = |k: &str| -> String {
+        item.get(k)
+            .and_then(|v| v.as_s().ok())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let get_i64 = |k: &str| -> i64 {
+        item.get(k)
+            .and_then(|v| v.as_n().ok())
+            .and_then(|n| n.parse::<i64>().ok())
+            .unwrap_or(0)
+    };
+    let attempts = item
+        .get("attempts")
+        .and_then(|v| v.as_n().ok())
+        .and_then(|n| n.parse::<u32>().ok())
+        .unwrap_or(0);
+
+    RecoveryChallenge {
+        email: get_s("email"),
+        user_id: get_s("userId"),
+        username: get_s("username"),
+        code_hash: get_s("codeHash"),
+        reset_nonce: item
+            .get("resetNonce")
+            .and_then(|v| v.as_s().ok())
+            .cloned()
+            .filter(|s| !s.is_empty()),
+        attempts,
+        created_at_ms: get_i64("createdAtMs"),
+        expires_at_ms: get_i64("expiresAtMs"),
+        ttl: get_i64("ttl"),
+    }
 }
 
 fn appointment_to_item(user_id: &str, appt: &Appointment) -> HashMap<String, AttributeValue> {

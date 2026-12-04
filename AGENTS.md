@@ -44,9 +44,10 @@
 │   │   ├── main.rs                  # Bootstrap del runtime Lambda e inyección de dependencias
 │   │   ├── models.rs                # Entidades de dominio, DTOs, validaciones, solapamientos y AppError
 │   │   ├── auth.rs                  # Hash PBKDF2-HMAC-SHA256 de PIN con salt y tokens HMAC-SHA256 (365 días)
-│   │   ├── services.rs              # Lógica de negocio (`SalonService`: solapamientos, upsert/dedup de clientes)
+│   │   ├── services/                # Lógica de negocio (`mod.rs`: solapamientos, upsert/dedup de clientes; `auth.rs`: registro, login y recuperación)
 │   │   ├── repo.rs                  # Trait `SalonRepository` (CRUD puro) + `DynamoSalonRepository` (Single-Table)
-│   │   └── handler.rs               # Enrutamiento HTTP, CORS, auth y mapeo de errores
+│   │   ├── mailer.rs                # Trait `EmailSender` + `GmailEmailSender` (SMTP Gmail con contraseña de aplicación)
+│   │   └── handler/                 # Enrutamiento HTTP, CORS, auth y mapeo de errores (`mod.rs`, `auth.rs`)
 │   └── tests/                       # Tests de integración por dominio (`common/`, `auth.rs`, `appointments.rs`, `isolation.rs`)
 └── frontend/
     ├── public/                      # `manifest.webmanifest`, `_redirects` (SPA), íconos PWA
@@ -78,7 +79,7 @@ El proyecto debe poder crecer (ej. precios y caja diaria, duración de citas, se
   3. `models` (Dominio y Validación): define structs, invariantes, normalizaciones y errores de negocio.
   4. `repo` (Puerto `SalonRepository` + Adaptador `DynamoSalonRepository`): almacenamiento CRUD puro; única capa que conoce DynamoDB.
 - **Cuándo dividir `services.rs` o `handler.rs`**:
-  - Si `services.rs` o `handler.rs` supera ~350–400 líneas, dividir por dominio en `src/services/<dominio>.rs` y `src/routes/<dominio>.rs`.
+  - Si `services.rs` o `handler.rs` supera ~350–400 líneas, dividir por dominio en `src/services/<dominio>.rs` y `src/handler/<dominio>.rs`.
 - **DynamoDB Single-Table (`SalonCitasTable`, multi-tenant)**:
   - Claves actuales:
     - Usuarios: `PK = "USER"`, `SK = "USERNAME#<username_normalizado>"` (escritura atómica con `attribute_not_exists(PK)`).

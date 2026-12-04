@@ -1,11 +1,16 @@
 @import "tailwindcss";
 
+:root {
+  --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 :root,
 :root[data-theme="light"] {
   --bg-canvas: #faf7f5;
   --bg-surface: #ffffff;
   --bg-subtle: #f3ece8;
   --border-subtle: #e8dfda;
+  --border-hover: #d8cad2;
   --text-primary: #2a1f26;
   --text-secondary: #63545e;
   --text-muted: #84747e;
@@ -26,8 +31,12 @@
   --accent-hover: #742f56;
   --accent-soft: #f7e8f0;
   --accent-on: #ffffff;
-  --card-shadow: 0 2px 10px rgba(42, 31, 38, 0.05);
-  --elevated-shadow: 0 12px 28px -8px rgba(42, 31, 38, 0.14);
+  --card-shadow: 0 1px 2px rgba(42, 31, 38, 0.04), 0 4px 12px -2px rgba(42, 31, 38, 0.06);
+  --card-shadow-hover: 0 4px 10px -2px rgba(42, 31, 38, 0.06), 0 16px 30px -8px rgba(42, 31, 38, 0.13);
+  --card-shadow-active: 0 1px 3px rgba(42, 31, 38, 0.06), 0 4px 10px -2px rgba(42, 31, 38, 0.08);
+  --btn-primary-shadow: 0 4px 14px -4px color-mix(in srgb, var(--accent) 42%, transparent);
+  --btn-primary-shadow-hover: 0 10px 22px -6px color-mix(in srgb, var(--accent) 52%, transparent);
+  --elevated-shadow: 0 16px 38px -10px rgba(42, 31, 38, 0.16), 0 4px 12px -2px rgba(42, 31, 38, 0.06);
 }
 
 :root[data-theme="dark"] {
@@ -35,6 +44,7 @@
   --bg-surface: #1f1a1f;
   --bg-subtle: #2a232a;
   --border-subtle: #362e36;
+  --border-hover: #4c404c;
   --text-primary: #f7f2f5;
   --text-secondary: #bfb3bc;
   --text-muted: #92848e;
@@ -52,8 +62,12 @@
   --wa-bg: #133320;
 
   --accent-on: #171216;
-  --card-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
-  --elevated-shadow: 0 14px 32px -6px rgba(0, 0, 0, 0.5);
+  --card-shadow: 0 2px 6px rgba(0, 0, 0, 0.24), 0 6px 16px -4px rgba(0, 0, 0, 0.28);
+  --card-shadow-hover: 0 8px 20px -4px rgba(0, 0, 0, 0.38), 0 20px 36px -10px rgba(0, 0, 0, 0.52);
+  --card-shadow-active: 0 2px 8px rgba(0, 0, 0, 0.32);
+  --btn-primary-shadow: 0 4px 16px -4px color-mix(in srgb, var(--accent) 30%, transparent);
+  --btn-primary-shadow-hover: 0 10px 24px -6px color-mix(in srgb, var(--accent) 42%, transparent);
+  --elevated-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.56), 0 6px 16px -4px rgba(0, 0, 0, 0.36);
 }
 
 /* 5 curated WCAG AA+ accent presets (Light) */
@@ -152,6 +166,34 @@
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--card-shadow);
+  transition: box-shadow 260ms var(--ease-fluid), border-color 220ms ease, background-color 220ms ease;
+}
+
+.g-card-interactive {
+  transition:
+    transform 260ms var(--ease-fluid),
+    box-shadow 280ms var(--ease-fluid),
+    border-color 220ms ease,
+    background-color 220ms ease;
+}
+
+.g-card-interactive:active {
+  transform: translateY(0) scale(0.99);
+  box-shadow: var(--card-shadow-active);
+}
+
+.g-card-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--accent), var(--card-shadow-hover);
+}
+
+.g-auth-backdrop {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(
+    circle at 50% 18%,
+    color-mix(in srgb, var(--accent) 10%, transparent) 0%,
+    transparent 58%
+  );
 }
 
 .g-input {
@@ -160,7 +202,10 @@
   color: var(--text-primary);
   font-size: 17px;
   min-height: 50px;
-  transition: border-color 150ms ease, background-color 150ms ease;
+  transition:
+    border-color 220ms var(--ease-fluid),
+    background-color 220ms var(--ease-fluid),
+    box-shadow 220ms var(--ease-fluid);
 }
 
 .g-input::placeholder {
@@ -170,6 +215,7 @@
 .g-input:focus {
   border-color: var(--accent);
   background-color: var(--bg-surface);
+  box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--accent) 16%, transparent);
   outline: none;
 }
 
@@ -178,11 +224,16 @@
   color: var(--accent-on);
   min-height: 50px;
   font-weight: 700;
-  transition: background-color 150ms ease, transform 120ms ease, opacity 150ms ease;
+  box-shadow: var(--btn-primary-shadow);
+  transition:
+    background-color 200ms ease,
+    transform 220ms var(--ease-fluid),
+    box-shadow 240ms var(--ease-fluid),
+    opacity 180ms ease;
 }
 
-.g-btn-primary:hover:not(:disabled) {
-  background-color: var(--accent-hover);
+.g-btn-primary:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
 }
 
 .g-btn-secondary {
@@ -191,11 +242,54 @@
   border: 1px solid var(--border-subtle);
   min-height: 48px;
   font-weight: 600;
-  transition: background-color 150ms ease, border-color 150ms ease;
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    box-shadow 240ms var(--ease-fluid),
+    transform 220ms var(--ease-fluid);
 }
 
-.g-btn-secondary:hover:not(:disabled) {
-  background-color: var(--bg-subtle);
+.g-btn-secondary:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .g-card-soft:hover {
+    box-shadow: var(--card-shadow-hover);
+    border-color: var(--border-hover);
+  }
+
+  .g-card-interactive:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--card-shadow-hover);
+    border-color: color-mix(in srgb, var(--accent) 34%, var(--border-subtle));
+  }
+
+  .g-card-interactive.g-card-selected:hover {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent), var(--card-shadow-hover);
+  }
+
+  .g-input:hover:not(:focus) {
+    border-color: var(--border-hover);
+  }
+
+  .g-btn-primary:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+    transform: translateY(-1px);
+    box-shadow: var(--btn-primary-shadow-hover);
+  }
+
+  .g-btn-secondary:hover:not(:disabled) {
+    background-color: var(--bg-subtle);
+    border-color: var(--border-hover);
+    box-shadow: var(--card-shadow);
+    transform: translateY(-1px);
+  }
+
+  .g-day-cell:hover {
+    background-color: var(--bg-subtle);
+  }
 }
 
 .safe-top {

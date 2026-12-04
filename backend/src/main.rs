@@ -5,6 +5,7 @@ use aws_sdk_dynamodb::Client as DynamoClient;
 use lambda_http::{run, service_fn, Error};
 
 use mi_agenda_backend::handler::{route_request, HandlerConfig};
+use mi_agenda_backend::mailer::GmailEmailSender;
 use mi_agenda_backend::repo::DynamoSalonRepository;
 use mi_agenda_backend::services::SalonService;
 
@@ -19,12 +20,16 @@ async fn main() -> Result<(), Error> {
     let token_secret =
         env::var("TOKEN_SECRET").unwrap_or_else(|_| "default-dev-secret".to_string());
     let allowed_origin = env::var("ALLOWED_ORIGIN").unwrap_or_else(|_| "*".to_string());
+    let gmail_user = env::var("GMAIL_USER").unwrap_or_default();
+    let gmail_app_password = env::var("GMAIL_APP_PASSWORD").unwrap_or_default();
 
     let aws_cfg = aws_config::load_from_env().await;
     let dynamo = DynamoClient::new(&aws_cfg);
-    let service = Arc::new(SalonService::new(DynamoSalonRepository::new(
-        dynamo, table_name,
-    )));
+    let mailer = Arc::new(GmailEmailSender::new(gmail_user, gmail_app_password));
+    let service = Arc::new(SalonService::new(
+        DynamoSalonRepository::new(dynamo, table_name),
+        mailer,
+    ));
     let config = Arc::new(HandlerConfig {
         token_secret,
         allowed_origin,

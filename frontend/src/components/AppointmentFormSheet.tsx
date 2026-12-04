@@ -9,6 +9,7 @@ import {
   formatLongDateES,
   formatTime12h,
 } from '../utils/dates';
+import { EASE_FLUID, SPRING_SHEET } from '../utils/motion';
 import { ModernDatePicker } from './ModernDatePicker';
 
 interface AppointmentFormSheetProps {
@@ -167,8 +168,6 @@ export function AppointmentFormSheet({
     return new Set(parseServiceList(workText).map((s) => s.toLowerCase()));
   }, [workText]);
 
-  if (!open) return null;
-
   const handleDateChange = (nextDate: string) => {
     setDate(nextDate);
     setError(null);
@@ -271,40 +270,51 @@ export function AppointmentFormSheet({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end lg:items-center justify-center bg-black/50 p-0 lg:p-4"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={editingAppointment ? 'Editar cita' : 'Nueva cita'}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full lg:max-w-[540px] rounded-t-[26px] lg:rounded-[24px] max-h-[94dvh] flex flex-col overflow-hidden relative"
-        style={{
-          backgroundColor: 'var(--bg-surface)',
-          border: '1px solid var(--border-subtle)',
-          boxShadow: 'var(--elevated-shadow)',
-        }}
-      >
-        {/* Header */}
-        <div
-          className="px-5 py-4 flex items-center justify-between border-b shrink-0"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        >
-          <h2 className="font-display text-[22px] font-semibold">
-            {editingAppointment ? 'Editar cita' : 'Nueva cita'}
-          </h2>
-          <button
-            type="button"
-            aria-label="Cerrar formulario"
+    <AnimatePresence>
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-end lg:items-center justify-center p-0 lg:p-4">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
             onClick={onClose}
-            className="w-12 h-12 rounded-full flex items-center justify-center cursor-pointer"
-            style={{ backgroundColor: 'var(--bg-subtle)' }}
+            className="absolute inset-0 bg-black/50 backdrop-blur-xs"
+          />
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingAppointment ? 'Editar cita' : 'Nueva cita'}
+            initial={{ opacity: 0, y: 24, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 24, scale: 0.985 }}
+            transition={SPRING_SHEET}
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full lg:max-w-[540px] rounded-t-[26px] lg:rounded-[24px] max-h-[94dvh] flex flex-col overflow-hidden"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-subtle)',
+              boxShadow: 'var(--elevated-shadow)',
+            }}
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+            {/* Header */}
+            <div
+              className="px-5 py-4 flex items-center justify-between border-b shrink-0"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <h2 className="font-display text-[22px] font-semibold">
+                {editingAppointment ? 'Editar cita' : 'Nueva cita'}
+              </h2>
+              <button
+                type="button"
+                aria-label="Cerrar formulario"
+                onClick={onClose}
+                className="w-12 h-12 rounded-full flex items-center justify-center cursor-pointer transition-transform duration-200 hover:scale-105 active:scale-95"
+                style={{ backgroundColor: 'var(--bg-subtle)' }}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
         {/* Form body */}
         <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
@@ -517,7 +527,7 @@ export function AppointmentFormSheet({
                                   key={slot.value}
                                   type="button"
                                   onClick={() => handleSelectTime(slot.value)}
-                                  className="min-h-[48px] rounded-[12px] px-2 text-[14px] font-semibold cursor-pointer tabular-nums flex items-center justify-center gap-1.5 transition-colors"
+                                  className="min-h-[48px] rounded-[12px] px-2 text-[14px] font-semibold cursor-pointer tabular-nums flex items-center justify-center gap-1.5 transition-all duration-200 active:scale-[0.97]"
                                   style={{
                                     backgroundColor: isSelected
                                       ? 'var(--accent)'
@@ -590,7 +600,7 @@ export function AppointmentFormSheet({
                       type="button"
                       aria-pressed={active}
                       onClick={() => handleToggleChip(chip)}
-                      className="min-h-[48px] px-4 rounded-full text-[14px] font-semibold cursor-pointer transition-colors"
+                      className="min-h-[48px] px-4 rounded-full text-[14px] font-semibold cursor-pointer transition-all duration-200 active:scale-[0.97]"
                       style={{
                         backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
                         color: active ? 'var(--accent)' : 'var(--text-secondary)',
@@ -624,82 +634,93 @@ export function AppointmentFormSheet({
                 />
               </button>
 
-              {moreOpen && (
-                <div
-                  className="p-4 space-y-3.5"
-                  style={{ backgroundColor: 'var(--bg-surface)' }}
-                >
-                  <div>
-                    <label htmlFor="appt-phone" className="text-[14px] font-semibold block mb-1">
-                      Teléfono (para WhatsApp)
-                    </label>
-                    <input
-                      id="appt-phone"
-                      type="tel"
-                      value={clientPhone}
-                      onChange={(e) => setClientPhone(e.target.value)}
-                      placeholder="Ej. 300 456 7890"
-                      className="g-input w-full rounded-[14px] px-4 tabular-nums"
-                    />
-                  </div>
+              <AnimatePresence initial={false}>
+                {moreOpen && (
+                  <motion.div
+                    key="more-info-panel"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.22, ease: EASE_FLUID }}
+                    className="overflow-hidden"
+                  >
+                    <div
+                      className="p-4 space-y-3.5"
+                      style={{ backgroundColor: 'var(--bg-surface)' }}
+                    >
+                      <div>
+                        <label htmlFor="appt-phone" className="text-[14px] font-semibold block mb-1">
+                          Teléfono (para WhatsApp)
+                        </label>
+                        <input
+                          id="appt-phone"
+                          type="tel"
+                          value={clientPhone}
+                          onChange={(e) => setClientPhone(e.target.value)}
+                          placeholder="Ej. 300 456 7890"
+                          className="g-input w-full rounded-[14px] px-4 tabular-nums"
+                        />
+                      </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label
-                        htmlFor="appt-duration"
-                        className="text-[14px] font-semibold block mb-1"
-                      >
-                        Duración
-                      </label>
-                      <select
-                        id="appt-duration"
-                        value={duration}
-                        onChange={(e) => {
-                          setDuration(e.target.value);
-                          setDurationTouched(true);
-                        }}
-                        className="g-input w-full rounded-[14px] px-3"
-                      >
-                        {DURATION_OPTIONS.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label
+                            htmlFor="appt-duration"
+                            className="text-[14px] font-semibold block mb-1"
+                          >
+                            Duración
+                          </label>
+                          <select
+                            id="appt-duration"
+                            value={duration}
+                            onChange={(e) => {
+                              setDuration(e.target.value);
+                              setDurationTouched(true);
+                            }}
+                            className="g-input w-full rounded-[14px] px-3"
+                          >
+                            {DURATION_OPTIONS.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label htmlFor="appt-price" className="text-[14px] font-semibold block mb-1">
+                            Precio
+                          </label>
+                          <input
+                            id="appt-price"
+                            type="number"
+                            min={0}
+                            inputMode="numeric"
+                            value={priceText}
+                            onChange={(e) => setPriceText(e.target.value)}
+                            placeholder="Ej. 35000"
+                            className="g-input w-full rounded-[14px] px-3 tabular-nums"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="appt-notes" className="text-[14px] font-semibold block mb-1">
+                          Notas
+                        </label>
+                        <textarea
+                          id="appt-notes"
+                          rows={2}
+                          value={notes}
+                          onChange={(e) => setNotes(e.target.value)}
+                          placeholder="Color de tinte, preferencia..."
+                          className="g-input w-full rounded-[14px] p-3"
+                        />
+                      </div>
                     </div>
-
-                    <div>
-                      <label htmlFor="appt-price" className="text-[14px] font-semibold block mb-1">
-                        Precio
-                      </label>
-                      <input
-                        id="appt-price"
-                        type="number"
-                        min={0}
-                        inputMode="numeric"
-                        value={priceText}
-                        onChange={(e) => setPriceText(e.target.value)}
-                        placeholder="Ej. 35000"
-                        className="g-input w-full rounded-[14px] px-3 tabular-nums"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="appt-notes" className="text-[14px] font-semibold block mb-1">
-                      Notas
-                    </label>
-                    <textarea
-                      id="appt-notes"
-                      rows={2}
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Color de tinte, preferencia..."
-                      className="g-input w-full rounded-[14px] p-3"
-                    />
-                  </div>
-                </div>
-              )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </div>
 
@@ -726,68 +747,82 @@ export function AppointmentFormSheet({
         </form>
 
         {/* < 60 min Proximity Warning Confirmation Dialog */}
-        {pendingConflict && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/55 p-5">
-            <div
-              role="alertdialog"
-              aria-modal="true"
-              aria-label="Cita muy cerca"
-              className="w-full max-w-[390px] rounded-[22px] p-5 space-y-4"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-                boxShadow: 'var(--elevated-shadow)',
-              }}
+        <AnimatePresence>
+          {pendingConflict && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="absolute inset-0 z-10 flex items-center justify-center bg-black/55 backdrop-blur-xs p-5"
             >
-              <div
-                className="w-12 h-12 rounded-2xl flex items-center justify-center"
+              <motion.div
+                role="alertdialog"
+                aria-modal="true"
+                aria-label="Cita muy cerca"
+                initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                transition={{ duration: 0.2, ease: EASE_FLUID }}
+                className="w-full max-w-[390px] rounded-[22px] p-5 space-y-4"
                 style={{
-                  backgroundColor: 'var(--warning-bg)',
-                  color: 'var(--warning-text)',
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-subtle)',
+                  boxShadow: 'var(--elevated-shadow)',
                 }}
               >
-                <AlertTriangle className="w-6 h-6" />
-              </div>
-              <div className="space-y-1.5">
-                <h3 className="text-[19px] font-bold">Tienes una cita muy cerca</h3>
-                <p
-                  className="text-[15px] leading-relaxed"
-                  style={{ color: 'var(--text-secondary)' }}
+                <div
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center"
+                  style={{
+                    backgroundColor: 'var(--warning-bg)',
+                    color: 'var(--warning-text)',
+                  }}
                 >
-                  Ya tienes una cita a las{' '}
-                  <strong style={{ color: 'var(--text-primary)' }}>
-                    {formatTime12h(pendingConflict.time)}
-                  </strong>{' '}
-                  con{' '}
-                  <strong style={{ color: 'var(--text-primary)' }}>
-                    {pendingConflict.clientName}
-                  </strong>{' '}
-                  (menos de 1 hora de separación). ¿Estás segura de que quieres agendar también a
-                  las{' '}
-                  <strong style={{ color: 'var(--text-primary)' }}>{formatTime12h(time)}</strong>?
-                </p>
-              </div>
-              <div className="space-y-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setPendingConflict(null)}
-                  className="g-btn-primary w-full rounded-[14px] text-[16px] cursor-pointer"
-                >
-                  Cambiar hora
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void executeSave(true)}
-                  className="g-btn-secondary w-full rounded-[14px] text-[15px] cursor-pointer"
-                >
-                  {saving ? 'Guardando…' : 'Agendar de todas formas'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div className="space-y-1.5">
+                  <h3 className="text-[19px] font-bold">Tienes una cita muy cerca</h3>
+                  <p
+                    className="text-[15px] leading-relaxed"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    Ya tienes una cita a las{' '}
+                    <strong style={{ color: 'var(--text-primary)' }}>
+                      {formatTime12h(pendingConflict.time)}
+                    </strong>{' '}
+                    con{' '}
+                    <strong style={{ color: 'var(--text-primary)' }}>
+                      {pendingConflict.clientName}
+                    </strong>{' '}
+                    (menos de 1 hora de separación). ¿Estás segura de que quieres agendar también a
+                    las{' '}
+                    <strong style={{ color: 'var(--text-primary)' }}>{formatTime12h(time)}</strong>?
+                  </p>
+                </div>
+                <div className="space-y-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setPendingConflict(null)}
+                    className="g-btn-primary w-full rounded-[14px] text-[16px] cursor-pointer"
+                  >
+                    Cambiar hora
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void executeSave(true)}
+                    className="g-btn-secondary w-full rounded-[14px] text-[15px] cursor-pointer"
+                  >
+                    {saving ? 'Guardando…' : 'Agendar de todas formas'}
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
   );
 }

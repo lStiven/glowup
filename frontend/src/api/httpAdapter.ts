@@ -7,8 +7,11 @@ import {
   Client,
   ClientInput,
   LoginInput,
+  RecoveryRequestResult,
+  RecoveryVerifyResult,
   RegisterInput,
   SalonApi,
+  UpdateEmailInput,
 } from '../types';
 
 const TOKEN_STORAGE_KEY = 'mi_agenda_session_token';
@@ -35,6 +38,7 @@ export function getStoredUser(): AuthUser | null {
       return {
         id: parsed.id,
         username: parsed.username,
+        email: typeof parsed.email === 'string' && parsed.email.trim() ? parsed.email.trim() : undefined,
         salonName: parsed.salonName,
       };
     }
@@ -97,7 +101,9 @@ export function createHttpAdapter(baseUrl: string): SalonApi {
         );
       }
       throw new Error(
-        typeof payload.error === 'string' ? payload.error : 'Usuario o PIN incorrecto.'
+        typeof payload.error === 'string'
+          ? payload.error
+          : 'Credenciales incorrectas. Verifica tus datos e inténtalo de nuevo.'
       );
     }
 
@@ -132,6 +138,50 @@ export function createHttpAdapter(baseUrl: string): SalonApi {
         {
           method: 'POST',
           body: JSON.stringify(input),
+        },
+        false
+      );
+      saveStoredSession({ token: data.token, user: data.user });
+      return data;
+    },
+
+    async updateEmail(input: UpdateEmailInput) {
+      const data = await request<AuthSession>('/auth/email', {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      });
+      saveStoredSession({ token: data.token, user: data.user });
+      return data;
+    },
+
+    async requestRecovery(email: string) {
+      return request<RecoveryRequestResult>(
+        '/auth/recovery/request',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email }),
+        },
+        false
+      );
+    },
+
+    async verifyRecovery(email: string, code: string) {
+      return request<RecoveryVerifyResult>(
+        '/auth/recovery/verify',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email, code }),
+        },
+        false
+      );
+    },
+
+    async resetRecovery(email: string, resetToken: string, newPin: string) {
+      const data = await request<AuthSession>(
+        '/auth/recovery/reset',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email, resetToken, newPin }),
         },
         false
       );

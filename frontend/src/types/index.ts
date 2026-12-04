@@ -58,6 +58,7 @@ export interface ClientInput {
 export interface AuthUser {
   id: string;
   username: string;
+  email?: string;
   salonName: string;
 }
 
@@ -69,19 +70,39 @@ export interface AuthSession {
 
 export interface RegisterInput {
   username: string;
+  email: string;
   pin: string;
   salonName?: string;
 }
 
 export interface LoginInput {
-  username: string;
+  identifier: string;
   pin: string;
+}
+
+export interface UpdateEmailInput {
+  email: string;
+  currentPin: string;
+}
+
+export interface RecoveryRequestResult {
+  message: string;
+  demoCode?: string;
+}
+
+export interface RecoveryVerifyResult {
+  resetToken: string;
+  username: string;
 }
 
 export interface SalonApi {
   readonly isDemoMode: boolean;
   register(input: RegisterInput): Promise<AuthSession>;
   login(input: LoginInput): Promise<AuthSession>;
+  updateEmail(input: UpdateEmailInput): Promise<AuthSession>;
+  requestRecovery(email: string): Promise<RecoveryRequestResult>;
+  verifyRecovery(email: string, code: string): Promise<RecoveryVerifyResult>;
+  resetRecovery(email: string, resetToken: string, newPin: string): Promise<AuthSession>;
   listAppointments(fromDate: string, toDate: string): Promise<Appointment[]>;
   createAppointment(input: AppointmentInput): Promise<Appointment>;
   updateAppointment(id: string, input: AppointmentInput): Promise<Appointment>;
