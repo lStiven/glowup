@@ -2,13 +2,16 @@
 
 ## 1. Contexto del Producto y Restricciones Clave
 
-**Mi Agenda** es una aplicación web instalable en iPhone (PWA) creada para que una estilista (usuaria adulta mayor) gestione sus citas y clientas sin fricción, reemplazando las notas sueltas del teléfono.
+**Mi Agenda** es una aplicación web instalable (PWA) responsive para móvil (iPhone/Android) y escritorio, creada para que estilistas gestionen sus citas y clientas sin fricción, con cuentas privadas independientes y reemplazo total de las notas sueltas del teléfono.
 
 ### Principios de Producto (No Negociables)
 - **Simplicidad radical**: cero configuraciones complejas, cero menús ocultos. Toda acción frecuente debe resolverse en 1 o 2 toques.
-- **Accesibilidad en iPhone / iOS Safari**:
+- **Aislamiento multi-usuario**: cada persona crea su cuenta (`usuario` + PIN de 4 a 6 dígitos) con sesión de 365 días y **nunca** puede ver ni modificar citas o clientas de otro usuario.
+- **Sin solapamientos**: debe existir al menos **1 hora (60 min)** de separación entre citas activas del mismo usuario en la misma fecha, validado de forma interactiva en frontend y estricta en backend.
+- **Accesibilidad en móvil (iOS Safari) y escritorio**:
   - Todo `<input>`, `<textarea>` y `<select>` debe usar al menos `17px` (`text-[17px]`) para evitar el auto-zoom de Safari al enfocar.
   - Todo botón o elemento interactivo debe tener un área táctil mínima de `48px` (`min-h-[48px]`).
+  - Diseño responsive: barra inferior táctil en `< lg` y navegación superior + vistas en columnas en escritorio (`lg+`).
   - Horarios mostrados siempre en formato 12h AM/PM en español (`10:00 a. m.`, `2:30 p. m.`), manteniendo `HH:MM` (24h) solo internamente.
   - Acciones destructivas (eliminar cita o clienta) siempre requieren confirmación explícita en 2 pasos en pantalla.
   - Mensajes de UI y errores al usuario en **español claro y cálido**.
@@ -23,34 +26,39 @@
 ## 2. Mapa del Repositorio
 
 ```text
-/home/llstiven/projects/citas/
+./
 ├── AGENTS.md                        # Este documento (reglas y arquitectura)
 ├── README.md                        # Guía de DevContainer, AWS IAM, SAM y Cloudflare
-├── .devcontainer/                   # Entorno Docker reproducible (Rust, cargo-lambda, Node 22, AWS/SAM CLI, Wrangler)
+├── justfile                         # Comandos frecuentes (dev, validate, deploy, hooks)
+├── .agents/skills/                  # Skills del agente (repo-quality-security, ui-ux-pro-max)
+├── .devcontainer/                   # Entorno Docker reproducible (Rust, cargo-lambda, Node 22, AWS/SAM CLI, Wrangler, just)
+├── .githooks/                       # Git hooks versionados (pre-commit y pre-push)
+├── .github/workflows/ci.yml         # CI de seguridad, calidad, tests y build
+├── scripts/validate-repo.sh         # Validador de secretos, calidad, tests y build
 ├── backend/
 │   ├── Cargo.toml                   # Crate `mi-agenda-backend` (binario `bootstrap`)
 │   ├── template.yaml                # Infraestructura AWS SAM (DynamoDB + HTTP API + Lambda)
 │   └── src/
 │       ├── main.rs                  # Bootstrap del runtime Lambda e inyección de dependencias
-│       ├── models.rs                # Entidades de dominio, DTOs, validaciones y AppErro
-│       ├── auth.rs                  # Verificación de PIN (SHA-256) y tokens HMAC-SHA256 (365 días)
-│       ├── repo.rs                  # Trait `SalonRepository` + `DynamoSalonRepository` (Single-Table)
-│       └── handler.rs               # Enrutamiento HTTP, CORS, auth y tests unitarios
+│       ├── models.rs                # Entidades de dominio, DTOs, validaciones, solapamientos y AppError
+│       ├── auth.rs                  # Hash PBKDF2-HMAC-SHA256 de PIN con salt y tokens HMAC-SHA256 (365 días)
+│       ├── repo.rs                  # Trait `SalonRepository` + `DynamoSalonRepository` (Single-Table multi-tenant)
+│       └── handler.rs               # Enrutamiento HTTP, CORS, auth y tests unitarios/aislamiento
 └── frontend/
     ├── public/                      # `manifest.webmanifest`, `_redirects` (SPA), íconos PWA
     └── src/
-        ├── App.tsx                  # Orquestación principal, tabs, sheets y estado
-        ├── context/AuthContext.tsx  # Sesión persistida en `localStorage` y bloqueo por PIN
+        ├── App.tsx                  # Orquestación principal, layout responsive, tabs, sheets y estado
+        ├── context/AuthContext.tsx  # Sesión persistida en `localStorage` (login/register/logout)
         ├── types/index.ts           # Tipos TS alineados al contrato JSON del backend
         ├── constants/services.ts    # Catálogo inicial de servicios y franjas horarias rápidas
         ├── utils/
-        │   ├── dates.ts             # Utilidades locales de fecha/hora (SIN conversiones UTC)
+        │   ├── dates.ts             # Utilidades locales de fecha/hora y validación de solapamientos (SIN UTC)
         │   └── whatsapp.ts          # Generadores `wa.me` y `tel:`
         ├── api/
         │   ├── client.ts            # Selector automático HTTP vs Demo local (`VITE_API_URL`)
         │   ├── httpAdapter.ts       # Adaptador HTTP hacia AWS API Gateway
-        │   └── localAdapter.ts      # Adaptador offline/demo en `localStorage`
-        └── components/              # Vistas (Day/Week/Month/Clients) y Bottom Sheets
+        │   └── localAdapter.ts      # Adaptador offline/demo multi-usuario en `localStorage`
+        └── components/              # Vistas responsive (Day/Week/Month/Clients) y Bottom Sheets/Modales
 ```
 
 ---
@@ -68,11 +76,12 @@ El proyecto debe poder crecer (ej. precios y caja diaria, duración de citas, se
   - Hoy el CRUD es directo (`handler -> repo`). En cuanto una operación coordine múltiples reglas de negocio, múltiples entidades o integraciones externas (ej. cálculo de ingresos, detección de traslapes horarios, notificaciones programadas), extraer un módulo `src/services/<dominio>.rs` que reciba `&dyn SalonRepository` o genérico `R: SalonRepository`.
 - **Cuándo dividir `handler.rs`**:
   - Si `handler.rs` supera ~350–400 líneas de lógica de rutas (sin contar `#[cfg(test)]`), dividir en `src/routes/appointments.rs`, `src/routes/clients.rs`, etc.
-- **DynamoDB Single-Table (`SalonCitasTable`)**:
+- **DynamoDB Single-Table (`SalonCitasTable`, multi-tenant)**:
   - Claves actuales:
-    - Citas: `PK = "APPT"`, `SK = "ID#<id>"`, `GSI1PK = "APPT"`, `GSI1SK = "DATE#<YYYY-MM-DD>#TIME#<HH:MM>#ID#<id>"`.
-    - Clientas: `PK = "CLIENT"`, `SK = "ID#<id>"`.
-  - **Regla de crecimiento**: nunca usar `Scan`. Toda nueva entidad (ej. `SERVICE`, `PAYMENT`, `SETTINGS`) debe documentar primero sus *Access Patterns* usando `PK`/`SK` y, solo si hace falta un nuevo ordenamiento, reutilizar `GSI1` antes de agregar otro GSI (cada GSI duplica escrituras/almacenamiento).
+    - Usuarios: `PK = "USER"`, `SK = "USERNAME#<username_normalizado>"` (escritura atómica con `attribute_not_exists(PK)`).
+    - Citas: `PK = "USER#<user_id>#APPT"`, `SK = "ID#<id>"`, `GSI1PK = "USER#<user_id>#APPT"`, `GSI1SK = "DATE#<YYYY-MM-DD>#TIME#<HH:MM>#ID#<id>"`.
+    - Clientas: `PK = "USER#<user_id>#CLIENT"`, `SK = "ID#<id>"`.
+  - **Regla de crecimiento**: nunca usar `Scan`. Toda nueva entidad por usuario debe prefijar `PK` con `USER#<user_id>#...` y documentar sus *Access Patterns* reutilizando `GSI1` antes de agregar otro GSI (cada GSI duplica escrituras/almacenamiento).
 
 ### B. Frontend React + TypeScript
 - **Contrato único (`SalonApi`)**: toda vista o hook consume `api` desde `src/api/client.ts`. Nunca hacer `fetch` directo desde componentes UI ni acoplar pantallas a `localStorage`.
@@ -140,22 +149,14 @@ Aplicar patrones solo cuando resuelvan un problema real de acoplamiento, testabi
 
 ## 7. Flujo de Verificación Obligatorio (DevContainer)
 
-Todo cambio en el proyecto debe verificarse dentro del DevContainer (`mi-agenda-devcontainer`, en `/home/llstiven/projects/citas`) antes de darse por terminado:
+Todo cambio en el proyecto debe verificarse dentro del DevContainer antes de darse por terminado usando `just`:
 
-- **Backend (Rust)**:
+- **Validación completa (seguridad, secretos, backend y frontend)**:
   ```bash
-  cd /workspace/backend
-  cargo fmt --check
-  cargo clippy --all-targets -- -D warnings
-  cargo test
+  just validate
   ```
-  Si se modificaron dependencias en `Cargo.toml`, `template.yaml` o configuración de runtime, verificar también la compilación ARM64:
+  Equivale a ejecutar `scripts/validate-repo.sh --full`, que corre escaneo de secretos/antipatrones, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` y `npm run build` (`tsc --noEmit && vite build`).
+- **Compilación ARM64 de Lambda** (obligatoria si se modificaron `Cargo.toml`, `template.yaml` o configuración de runtime):
   ```bash
-  cargo lambda build --release --arm64
+  just back-build
   ```
-- **Frontend (TypeScript + Vite)**:
-  ```bash
-  cd /workspace/frontend
-  npm run build   # Ejecuta `tsc --noEmit && vite build`
-  ```
-  *(Si se agregan tests unitarios de utilidades en `frontend/src/utils/`, ejecutarlos también con Vitest o `node --test` en el mismo paso de verificación).*
