@@ -19,6 +19,7 @@ jobs:
   deploy-backend:
     name: Test, Build ARM64 y Deploy en AWS SAM
     runs-on: ubuntu-latest
+    environment: prod
     defaults:
       run:
         working-directory: backend

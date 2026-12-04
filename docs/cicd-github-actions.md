@@ -37,11 +37,13 @@ Guía paso a paso para que cada `git push` a `main` o `master` despliegue autom�
 
 ---
 
-## Paso 3 — Configurar Secrets y Variables en GitHub
+## Paso 3 — Configurar Environment `prod` (Secrets y Variables) en GitHub
 
-Ve a tu repositorio en GitHub → **Settings** → **Secrets and variables** → **Actions**.
+Ve a tu repositorio en GitHub → **Settings** → **Environments** → **New environment** → crea el ambiente **`prod`** (ambos workflows usan `environment: prod` para aislar credenciales de producción).
 
-### 3.1 Pestaña `Secrets` → `New repository secret`
+Dentro de **Settings → Environments → `prod`** (o en **Settings → Secrets and variables → Actions** filtrando por el environment `prod`):
+
+### 3.1 `Environment secrets` → `Add environment secret`
 Crea estos **6 secretos**:
 
 | Nombre | Qué pegar | Usado por |
@@ -53,7 +55,7 @@ Crea estos **6 secretos**:
 | `AWS_SECRET_ACCESS_KEY` | Secret Access Key del usuario IAM `mi-agenda-deployer` | Backend |
 | `TOKEN_SECRET` | La cadena aleatoria generada con `openssl rand -hex 32` | Backend |
 
-### 3.2 Pestaña `Variables` → `New repository variable`
+### 3.2 `Environment variables` → `Add environment variable`
 Crea las variables que quieras personalizar *(si las omites, usan el valor por defecto)*:
 
 | Nombre | Valor / Ejemplo | Por defecto si se omite |
@@ -72,15 +74,15 @@ Crea las variables que quieras personalizar *(si las omites, usan el valor por d
 1. **Desplegar primero el backend en AWS**:
    - En GitHub, ve a **Actions** → **Deploy · Backend (AWS SAM + Lambda ARM64)** → **Run workflow** *(si ya desplegaste el backend antes, puedes saltar a consultar `ApiUrl` en [Despliegue en AWS](despliegue-aws.md#paso-4--obtener-tu-apiurl-url-pública-del-api-gateway))*.
    - Al terminar en verde, abre el paso **Desplegar stack en AWS** y copia la salida **`ApiUrl`** (ej. `https://abc123.execute-api.us-east-1.amazonaws.com`).
-2. **Guardar `VITE_API_URL` en GitHub Secrets**:
-   - Ve a **Settings → Secrets and variables → Actions → Secrets** → **New repository secret**.
+2. **Guardar `VITE_API_URL` en Environment secrets (`prod`)**:
+   - Ve a **Settings → Environments → `prod` → Add environment secret**.
    - Nombre: `VITE_API_URL` — Valor: pega la **`ApiUrl`** sin `/` al final.
 3. **Crear y desplegar el frontend en Cloudflare Pages (automático)**:
    - **No necesitas crear la Page manualmente en Cloudflare**: el workflow la crea automáticamente la primera vez con el nombre de `CF_PAGES_PROJECT` (por defecto `glowup`).
    - Ve a **Actions** → **Deploy · Frontend (Cloudflare Pages)** → **Run workflow**.
    - Al terminar en verde, abre el paso **Desplegar en Cloudflare Pages** y copia tu URL pública (ej. `https://glowup.pages.dev`).
 4. **Restringir CORS en producción (recomendado)**:
-   - Ve a **Settings → Secrets and variables → Actions → Variables** → **New repository variable**.
+   - Ve a **Settings → Environments → `prod` → Add environment variable**.
    - Nombre: `ALLOWED_ORIGIN` — Valor: tu URL exacta de Cloudflare Pages (ej. `https://glowup.pages.dev`, sin `/` al final).
    - Vuelve a ejecutar **Actions → Deploy · Backend (AWS SAM + Lambda ARM64) → Run workflow**.
 
