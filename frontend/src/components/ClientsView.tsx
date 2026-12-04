@@ -11,6 +11,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { revealRef, useHighlightedId } from '../context/HighlightContext';
 import { Appointment, Client, ClientInput } from '../types';
 import { formatLongDateES, formatShortDateES, formatTime12h } from '../utils/dates';
 import { EASE_FLUID } from '../utils/motion';
@@ -39,6 +40,7 @@ export function ClientsView({
   onDeleteClient,
   onBookForClient,
 }: ClientsViewProps) {
+  const highlightedId = useHighlightedId();
   const [query, setQuery] = useState('');
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -356,9 +358,12 @@ export function ClientsView({
           {filtered.map((client) => (
             <button
               key={client.id}
+              ref={highlightedId === client.id ? revealRef : undefined}
               type="button"
               onClick={() => setSelectedClientId(client.id)}
-              className="group g-card g-card-interactive w-full text-left rounded-[18px] p-4 flex items-center justify-between gap-3 cursor-pointer"
+              className={`group g-card g-card-interactive w-full text-left rounded-[18px] p-4 flex items-center justify-between gap-3 cursor-pointer ${
+                highlightedId === client.id ? 'g-flash' : ''
+              }`}
             >
               <div className="min-w-0">
                 <div className="text-[17px] font-semibold truncate">{client.name}</div>

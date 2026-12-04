@@ -1,4 +1,5 @@
 pub mod auth;
+mod catalog;
 
 use std::sync::Arc;
 

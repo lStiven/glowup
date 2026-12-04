@@ -1,4 +1,5 @@
 mod auth;
+mod catalog;
 
 use chrono::Utc;
 use lambda_http::{Body, Request, RequestExt, Response};
@@ -164,6 +165,12 @@ pub async fn route_request<R: SalonRepository>(
             &method, path, &req, &auth_user, service, config, origin,
         )
         .await?
+        {
+            return Ok(resp);
+        }
+
+        if let Some(resp) =
+            catalog::handle_catalog(&method, path, &req, user_id, service, origin).await?
         {
             return Ok(resp);
         }

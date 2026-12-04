@@ -143,6 +143,7 @@ run_frontend_checks() {
   (
     cd frontend
     npm run build
+    npm test
   )
   ok "Frontend TypeScript + Vite verificado"
 }

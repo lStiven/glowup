@@ -13,6 +13,7 @@ import {
 import { Appointment, AppointmentStatus } from '../types';
 import { formatLongDateES, formatTime12h } from '../utils/dates';
 import { EASE_FLUID, SPRING_SHEET } from '../utils/motion';
+import { formatCop } from '../utils/pricing';
 import { buildTelUrl, buildWhatsAppReminderUrl } from '../utils/whatsapp';
 
 interface AppointmentDetailSheetProps {
@@ -27,7 +28,7 @@ interface AppointmentDetailSheetProps {
 
 function formatPrice(price?: number): string | null {
   if (typeof price !== 'number' || price <= 0) return null;
-  return `$${price.toLocaleString('es-CO')}`;
+  return formatCop(price);
 }
 
 export function AppointmentDetailSheet({

@@ -55,6 +55,19 @@ export interface ClientInput {
   notes?: string;
 }
 
+export interface ServiceItem {
+  id: string;
+  name: string;
+  price: number; // COP, whole pesos
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServiceItemInput {
+  name: string;
+  price: number;
+}
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -112,4 +125,8 @@ export interface SalonApi {
   createClient(input: ClientInput): Promise<Client>;
   updateClient(id: string, input: ClientInput): Promise<Client>;
   deleteClient(id: string): Promise<void>;
+  listServices(): Promise<ServiceItem[]>;
+  createService(input: ServiceItemInput): Promise<ServiceItem>;
+  updateService(id: string, input: ServiceItemInput): Promise<ServiceItem>;
+  deleteService(id: string): Promise<void>;
 }

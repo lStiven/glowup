@@ -58,6 +58,7 @@
         ├── constants/services.ts    # Catálogo inicial de servicios y franjas horarias rápidas
         ├── utils/
         │   ├── dates.ts             # Utilidades locales de fecha/hora y validación de solapamientos (SIN UTC)
+        │   ├── pricing.ts           # Formato COP y precio sugerido a partir del catálogo de servicios
         │   └── whatsapp.ts          # Generadores `wa.me` y `tel:`
         ├── api/
         │   ├── client.ts            # Selector automático HTTP vs Demo local (`VITE_API_URL`)
@@ -85,6 +86,7 @@ El proyecto debe poder crecer (ej. precios y caja diaria, duración de citas, se
     - Usuarios: `PK = "USER"`, `SK = "USERNAME#<username_normalizado>"` (escritura atómica con `attribute_not_exists(PK)`).
     - Citas: `PK = "USER#<user_id>#APPT"`, `SK = "ID#<id>"`, `GSI1PK = "USER#<user_id>#APPT"`, `GSI1SK = "DATE#<YYYY-MM-DD>#TIME#<HH:MM>#ID#<id>"`.
     - Clientes: `PK = "USER#<user_id>#CLIENT"`, `SK = "ID#<id>"`.
+    - Servicios y tarifas (COP): `PK = "USER#<user_id>#SERVICE"`, `SK = "ID#<id>"`. La cita guarda su propio `price` (foto del momento), independiente del catálogo.
   - **Regla de crecimiento**: nunca usar `Scan`. Toda nueva entidad por usuario debe prefijar `PK` con `USER#<user_id>#...` y documentar sus *Access Patterns* reutilizando `GSI1` antes de agregar otro GSI (cada GSI duplica escrituras/almacenamiento).
 
 ### B. Frontend React + TypeScript
@@ -140,6 +142,7 @@ Aplicar patrones solo cuando resuelvan un problema real de acoplamiento, testabi
 - **Validación y límites de entrada**: strings vacíos o solo espacios, JSON malformado, fechas imposibles (`2026-02-30`, `2025-02-29` vs bisiesto `2024-02-29`), horas fuera de rango (`25:00`, `12:60`), lista de servicios vacía.
 - **Transiciones y estado**: reagendar cita a otro día/hora y verificar que entra/sale correctamente del filtro por rango; cambios de estado (`pending` → `completed` → `pending`); operaciones sobre IDs inexistentes (`404`).
 - **Normalización y deduplicación**: nombres con/sin tildes y mayúsculas (`María José` vs `Maria Jose`), espacios múltiples, teléfonos con formatos variados (`+57 300...`, `300 123 4567`, menos de 7 dígitos).
+- **Lógica pura en frontend** (`pricing.ts`, con `npm test`): suma de tarifas, nombres con tildes/mayúsculas, formato COP y precios inválidos.
 - **Lógica temporal en frontend** (`dates.ts`, `whatsapp.ts`): cambio de mes (`31 ene + 1 mes -> 28/29 feb`), cambio de año (`31 dic -> 1 ene`), semanas cruzando mes/año, formato `00:00` (`12:00 a. m.`) y `12:00` (`12:00 p. m.`).
 - **Tests de regresión**: todo bug corregido debe quedar cubierto por un test que reproduzca exactamente la falla original.
 

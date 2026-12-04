@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, Clock, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { DURATION_OPTIONS, QUICK_TIME_SLOTS, QUICK_WORK_CHIPS } from '../constants/services';
-import { Appointment, AppointmentInput, Client } from '../types';
+import { Appointment, AppointmentInput, Client, ServiceItem, ServiceItemInput } from '../types';
 import {
   findConflictingAppointment,
   findNextAvailableTime,
@@ -10,6 +10,13 @@ import {
   formatTime12h,
 } from '../utils/dates';
 import { EASE_FLUID, SPRING_SHEET } from '../utils/motion';
+import {
+  findCatalogService,
+  formatCop,
+  normalizeServiceName,
+  parsePriceInput,
+  suggestedPrice,
+} from '../utils/pricing';
 import { ModernDatePicker } from './ModernDatePicker';
 
 interface AppointmentFormSheetProps {
@@ -19,6 +26,8 @@ interface AppointmentFormSheetProps {
   prefillClient?: Client | null;
   prefillService?: string;
   clients: Client[];
+  services: ServiceItem[];
+  onSaveService: (input: ServiceItemInput, id?: string) => Promise<void>;
   existingAppointments: Appointment[];
   onClose: () => void;
   onSave: (input: AppointmentInput, existingId?: string) => Promise<void>;
@@ -32,6 +41,8 @@ function normalizeSearch(s: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+const SAVED_FEEDBACK_MS = 450;
 
 function parseServiceList(workText: string): string[] {
   return workText
@@ -47,6 +58,8 @@ export function AppointmentFormSheet({
   prefillClient,
   prefillService,
   clients,
+  services,
+  onSaveService,
   existingAppointments,
   onClose,
   onSave,
@@ -62,11 +75,14 @@ export function AppointmentFormSheet({
   const [duration, setDuration] = useState('1 h');
   const [durationTouched, setDurationTouched] = useState(false);
   const [priceText, setPriceText] = useState('');
+  const [priceTouched, setPriceTouched] = useState(false);
+  const [savedServiceName, setSavedServiceName] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [pendingConflict, setPendingConflict] = useState<Appointment | null>(null);
 
   const wasOpenRef = useRef(false);
@@ -91,6 +107,8 @@ export function AppointmentFormSheet({
     setPendingConflict(null);
     setDurationTouched(false);
     setTimeExpanded(false);
+    setSavedServiceName(null);
+    setSaved(false);
 
     if (editingAppointment) {
       setClientName(editingAppointment.clientName);
@@ -106,11 +124,11 @@ export function AppointmentFormSheet({
           ? String(editingAppointment.price)
           : ''
       );
+      setPriceTouched(true);
       setNotes(editingAppointment.notes);
       setMoreOpen(
         Boolean(
           editingAppointment.clientPhone ||
-            editingAppointment.price ||
             editingAppointment.notes ||
             editingAppointment.duration
         )
@@ -127,6 +145,7 @@ export function AppointmentFormSheet({
       setWorkText(prefillService ?? '');
       setDuration('1 h');
       setPriceText('');
+      setPriceTouched(false);
       setNotes('');
       setMoreOpen(Boolean(prefillClient?.phone));
     }
@@ -165,8 +184,31 @@ export function AppointmentFormSheet({
   }, [existingAppointments, date, editingAppointment]);
 
   const selectedServicesSet = useMemo(() => {
-    return new Set(parseServiceList(workText).map((s) => s.toLowerCase()));
+    return new Set(parseServiceList(workText).map(normalizeServiceName));
   }, [workText]);
+
+  const serviceChips = useMemo(
+    () =>
+      services.length > 0
+        ? services.map((s) => ({ name: s.name, price: s.price }))
+        : QUICK_WORK_CHIPS.map((name) => ({ name, price: 0 })),
+    [services]
+  );
+
+  const suggested = useMemo(
+    () => suggestedPrice(parseServiceList(workText), services),
+    [workText, services]
+  );
+
+  const unknownService = useMemo(
+    () => parseServiceList(workText).find((name) => !findCatalogService(name, services)),
+    [workText, services]
+  );
+
+  useEffect(() => {
+    if (!open || priceTouched) return;
+    setPriceText(suggested > 0 ? String(suggested) : '');
+  }, [open, priceTouched, suggested]);
 
   const handleDateChange = (nextDate: string) => {
     setDate(nextDate);
@@ -193,17 +235,30 @@ export function AppointmentFormSheet({
 
   const handleToggleChip = (chip: string) => {
     const current = parseServiceList(workText);
-    const chipLower = chip.toLowerCase();
-    const exists = current.some((s) => s.toLowerCase() === chipLower);
+    const chipKey = normalizeServiceName(chip);
+    const exists = current.some((s) => normalizeServiceName(s) === chipKey);
     const updated = exists
-      ? current.filter((s) => s.toLowerCase() !== chipLower)
+      ? current.filter((s) => normalizeServiceName(s) !== chipKey)
       : [...current, chip];
     setWorkText(updated.join(', '));
   };
 
+  const handleSaveUnknownService = async () => {
+    if (!unknownService) return;
+    const selected = parseServiceList(workText);
+    const price = selected.length === 1 ? (parsePriceInput(priceText) ?? 0) : 0;
+    setError(null);
+    try {
+      await onSaveService({ name: unknownService, price });
+      setSavedServiceName(unknownService);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar el servicio.');
+    }
+  };
+
   const buildPayload = (allowOverlap: boolean): AppointmentInput => {
     const services = parseServiceList(workText);
-    const parsedPrice = priceText.trim() ? Number(priceText.trim()) : undefined;
+    const parsedPrice = parsePriceInput(priceText);
     const includeDuration =
       durationTouched || Boolean(editingAppointment?.duration) || moreOpen;
 
@@ -214,10 +269,7 @@ export function AppointmentFormSheet({
       time,
       services,
       duration: includeDuration ? duration : undefined,
-      price:
-        typeof parsedPrice === 'number' && Number.isFinite(parsedPrice) && parsedPrice > 0
-          ? Math.round(parsedPrice)
-          : undefined,
+      price: parsedPrice && parsedPrice > 0 ? parsedPrice : undefined,
       notes: notes.trim(),
       allowOverlap,
     };
@@ -229,6 +281,8 @@ export function AppointmentFormSheet({
     try {
       await onSave(buildPayload(allowOverlap), editingAppointment?.id);
       setPendingConflict(null);
+      setSaved(true);
+      await new Promise((resolve) => window.setTimeout(resolve, SAVED_FEEDBACK_MS));
       onClose();
     } catch (err) {
       setPendingConflict(null);
@@ -252,6 +306,10 @@ export function AppointmentFormSheet({
     }
     if (!time) {
       setError('Elige una hora para la cita.');
+      return;
+    }
+    if (priceText.trim() && parsePriceInput(priceText) === undefined) {
+      setError('Revisa el precio: usa solo números y un valor razonable.');
       return;
     }
 
@@ -592,14 +650,14 @@ export function AppointmentFormSheet({
                 className="g-input w-full rounded-[14px] px-4"
               />
               <div className="flex flex-wrap gap-2">
-                {QUICK_WORK_CHIPS.map((chip) => {
-                  const active = selectedServicesSet.has(chip.toLowerCase());
+                {serviceChips.map((chip) => {
+                  const active = selectedServicesSet.has(normalizeServiceName(chip.name));
                   return (
                     <button
-                      key={chip}
+                      key={chip.name}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => handleToggleChip(chip)}
+                      onClick={() => handleToggleChip(chip.name)}
                       className="min-h-[48px] px-4 rounded-full text-[14px] font-semibold cursor-pointer transition-all duration-200 active:scale-[0.97]"
                       style={{
                         backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
@@ -609,10 +667,83 @@ export function AppointmentFormSheet({
                           : '1.5px solid transparent',
                       }}
                     >
-                      {chip}
+                      {chip.name}
+                      {chip.price > 0 && (
+                        <span className="font-normal tabular-nums">
+                          {' · '}
+                          {formatCop(chip.price)}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
+              </div>
+              {unknownService && (
+                <button
+                  type="button"
+                  onClick={() => void handleSaveUnknownService()}
+                  className="min-h-[48px] px-1 text-[14px] font-semibold cursor-pointer text-left"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  Guardar «{unknownService}» en mis servicios
+                </button>
+              )}
+              {!unknownService && savedServiceName && (
+                <p
+                  role="status"
+                  className="text-[14px] font-semibold px-1"
+                  style={{ color: 'var(--success-text)' }}
+                >
+                  ✓ «{savedServiceName}» guardado en tus servicios
+                </p>
+              )}
+
+              <div>
+                <label htmlFor="appt-price" className="text-[15px] font-semibold block mb-1">
+                  Precio{' '}
+                  <span className="font-normal" style={{ color: 'var(--text-muted)' }}>
+                    (opcional)
+                  </span>
+                </label>
+                <input
+                  id="appt-price"
+                  type="text"
+                  inputMode="numeric"
+                  value={priceText}
+                  onChange={(e) => {
+                    setPriceText(e.target.value.replace(/\D/g, ''));
+                    setPriceTouched(true);
+                  }}
+                  placeholder="Ej. 35000"
+                  className="g-input w-full rounded-[14px] px-4 tabular-nums"
+                />
+                {parsePriceInput(priceText) !== undefined && (
+                  <p
+                    className="text-[13px] font-semibold tabular-nums mt-1"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    {formatCop(parsePriceInput(priceText) ?? 0)}
+                  </p>
+                )}
+                {suggested > 0 && parsePriceInput(priceText) !== suggested && (
+                  <div className="mt-2 flex items-center justify-between gap-3">
+                    <span className="text-[14px]" style={{ color: 'var(--text-secondary)' }}>
+                      Tu tarifa:{' '}
+                      <span className="font-bold tabular-nums">{formatCop(suggested)}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPriceText(String(suggested));
+                        setPriceTouched(false);
+                      }}
+                      className="min-h-[48px] px-4 rounded-full text-[14px] font-semibold cursor-pointer shrink-0 active:scale-[0.97]"
+                      style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                    >
+                      Usar tarifa
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -628,7 +759,7 @@ export function AppointmentFormSheet({
                 className="w-full min-h-[50px] px-4 flex items-center justify-between font-semibold text-[15px] cursor-pointer"
                 style={{ backgroundColor: 'var(--bg-subtle)' }}
               >
-                <span>Más información (teléfono, precio, notas)</span>
+                <span>Teléfono, duración y notas</span>
                 <ChevronDown
                   className={`w-5 h-5 transition-transform ${moreOpen ? 'rotate-180' : ''}`}
                 />
@@ -662,8 +793,8 @@ export function AppointmentFormSheet({
                         />
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
+                      <div>
+                        <div className="max-w-[240px]">
                           <label
                             htmlFor="appt-duration"
                             className="text-[14px] font-semibold block mb-1"
@@ -687,21 +818,6 @@ export function AppointmentFormSheet({
                           </select>
                         </div>
 
-                        <div>
-                          <label htmlFor="appt-price" className="text-[14px] font-semibold block mb-1">
-                            Precio
-                          </label>
-                          <input
-                            id="appt-price"
-                            type="number"
-                            min={0}
-                            inputMode="numeric"
-                            value={priceText}
-                            onChange={(e) => setPriceText(e.target.value)}
-                            placeholder="Ej. 35000"
-                            className="g-input w-full rounded-[14px] px-3 tabular-nums"
-                          />
-                        </div>
                       </div>
 
                       <div>
@@ -734,12 +850,14 @@ export function AppointmentFormSheet({
           >
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || saved}
               className="g-btn-primary w-full rounded-[14px] text-[17px] cursor-pointer disabled:opacity-60"
             >
-              {saving
-                ? 'Guardando…'
-                : editingAppointment
+              {saved
+                ? '✓ Guardado'
+                : saving
+                  ? 'Guardando…'
+                  : editingAppointment
                   ? 'Guardar cambios'
                   : 'Guardar cita'}
             </button>

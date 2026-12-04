@@ -8,6 +8,8 @@ import {
   LoginInput,
   RegisterInput,
   SalonApi,
+  ServiceItem,
+  ServiceItemInput,
   UpdateEmailInput,
 } from '../types';
 import {
@@ -16,6 +18,7 @@ import {
   formatConflictMessage,
   getTodayISO,
 } from '../utils/dates';
+import { MAX_PRICE_COP, normalizeServiceName } from '../utils/pricing';
 import { getStoredUser, saveStoredSession, UnauthorizedError } from './httpAdapter';
 
 const DATA_STORAGE_KEY = 'mi_agenda_demo_multi_v2';
@@ -49,6 +52,7 @@ interface LocalRecoveryChallenge {
 interface UserStore {
   appointments: Appointment[];
   clients: Client[];
+  services?: ServiceItem[];
 }
 
 interface MultiUserLocalStore {
@@ -352,6 +356,24 @@ function getUserStore(multi: MultiUserLocalStore, userId: string): UserStore {
     multi.dataByUser[userId] = { appointments: [], clients: [] };
   }
   return multi.dataByUser[userId];
+}
+
+function validateServiceInput(input: ServiceItemInput): ServiceItemInput {
+  const name = input.name.trim().split(/\s+/).filter(Boolean).join(' ');
+  if (!name) throw new Error('Escribe el nombre del servicio.');
+  if (name.includes(',')) throw new Error('El nombre del servicio no puede llevar comas.');
+  if (name.length > 60) throw new Error('El nombre del servicio no puede superar 60 caracteres.');
+  if (!Number.isFinite(input.price) || input.price < 0 || input.price > MAX_PRICE_COP) {
+    throw new Error('El precio indicado no es válido. Revisa el valor.');
+  }
+  return { name, price: Math.round(input.price) };
+}
+
+function ensureUniqueServiceName(services: ServiceItem[], name: string, ignoreId?: string): void {
+  const wanted = normalizeServiceName(name);
+  if (services.some((s) => s.id !== ignoreId && normalizeServiceName(s.name) === wanted)) {
+    throw new Error('Ya tienes un servicio con ese nombre.');
+  }
 }
 
 function upsertClient(
@@ -808,6 +830,49 @@ export function createLocalAdapter(): SalonApi {
       const multi = readMultiStore();
       const store = getUserStore(multi, userId);
       store.clients = store.clients.filter((c) => c.id !== id);
+      writeMultiStore(multi);
+    },
+
+    async listServices() {
+      const userId = requireActiveUserId();
+      const store = getUserStore(readMultiStore(), userId);
+      return [...(store.services ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    },
+
+    async createService(input: ServiceItemInput) {
+      const userId = requireActiveUserId();
+      const valid = validateServiceInput(input);
+      const multi = readMultiStore();
+      const store = getUserStore(multi, userId);
+      const services = store.services ?? [];
+      ensureUniqueServiceName(services, valid.name);
+      const now = new Date().toISOString();
+      const service: ServiceItem = { id: createId(), ...valid, createdAt: now, updatedAt: now };
+      store.services = [...services, service];
+      writeMultiStore(multi);
+      return service;
+    },
+
+    async updateService(id: string, input: ServiceItemInput) {
+      const userId = requireActiveUserId();
+      const valid = validateServiceInput(input);
+      const multi = readMultiStore();
+      const store = getUserStore(multi, userId);
+      const services = store.services ?? [];
+      const existing = services.find((s) => s.id === id);
+      if (!existing) throw new Error('No se encontró el servicio solicitado.');
+      ensureUniqueServiceName(services, valid.name, id);
+      const updated: ServiceItem = { ...existing, ...valid, updatedAt: new Date().toISOString() };
+      store.services = services.map((s) => (s.id === id ? updated : s));
+      writeMultiStore(multi);
+      return updated;
+    },
+
+    async deleteService(id: string) {
+      const userId = requireActiveUserId();
+      const multi = readMultiStore();
+      const store = getUserStore(multi, userId);
+      store.services = (store.services ?? []).filter((s) => s.id !== id);
       writeMultiStore(multi);
     },
   };
