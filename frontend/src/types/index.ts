@@ -2,7 +2,7 @@ export type AppointmentStatus = 'pending' | 'completed' | 'cancelled';
 
 export type ViewMode = 'day' | 'week' | 'month';
 
-export type NavTab = 'agenda' | 'clients' | 'income' | 'settings';
+export type NavTab = 'agenda' | 'clients' | 'services' | 'income' | 'settings';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 

@@ -1,4 +1,4 @@
-import { CalendarDays, Users, Wallet } from 'lucide-react';
+import { CalendarDays, Scissors, Users, Wallet } from 'lucide-react';
 import { NavTab } from '../types';
 
 interface BottomNavProps {
@@ -6,9 +6,14 @@ interface BottomNavProps {
   onChangeTab: (tab: NavTab) => void;
 }
 
-const ITEMS: { id: Extract<NavTab, 'agenda' | 'clients' | 'income'>; label: string; icon: typeof CalendarDays }[] = [
+const ITEMS: {
+  id: Exclude<NavTab, 'settings'>;
+  label: string;
+  icon: typeof CalendarDays;
+}[] = [
   { id: 'agenda', label: 'Agenda', icon: CalendarDays },
   { id: 'clients', label: 'Clientes', icon: Users },
+  { id: 'services', label: 'Servicios', icon: Scissors },
   { id: 'income', label: 'Ingresos', icon: Wallet },
 ];
 
@@ -16,7 +21,7 @@ export function BottomNav({ activeTab, onChangeTab }: BottomNavProps) {
   return (
     <nav
       aria-label="Navegación principal"
-      className="lg:hidden shrink-0 grid grid-cols-3 border-t px-2 pt-1.5 safe-bottom"
+      className="lg:hidden shrink-0 grid grid-cols-4 border-t px-2 pt-1.5 safe-bottom"
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',
