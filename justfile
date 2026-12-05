@@ -60,6 +60,19 @@ front-typecheck:
 front-build:
     cd frontend && npm run build
 
+# Graba el GIF demo (login, crear cita y vistas) en docs/media/demo-mi-agenda.gif
+demo-gif:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd scripts/demo-gif
+    npm install --no-audit --no-fund
+    npx playwright install chromium
+    (cd ../../frontend && exec env VITE_API_URL= node node_modules/vite/bin/vite.js --port 5199 --strictPort >/dev/null 2>&1) &
+    vite_pid=$!
+    trap 'kill "$vite_pid" 2>/dev/null || true' EXIT
+    for _ in $(seq 1 30); do curl -sf -o /dev/null http://localhost:5199/ && break; sleep 1; done
+    APP_URL=http://localhost:5199/ npm run -s record
+
 # Compila y previsualiza el build de produccion localmente
 front-preview: front-build
     cd frontend && npm run preview -- --host

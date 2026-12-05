@@ -2,6 +2,12 @@
 
 Aplicación web instalable (PWA) **responsive para móvil (iPhone/Android) y escritorio**, diseñada para que cada estilista gestione sus **citas y clientes** de forma simple y privada, con cuentas independientes y costo operativo mínimo (**~\$0.00 USD/mes**).
 
+<p align="center">
+  <img src="docs/media/demo-mi-agenda.gif" alt="Demo de Mi Agenda: entrar, crear una cita y ver la agenda por día, semana, mes y clientes" width="320">
+</p>
+
+<p align="center"><sub>Crear una cita en el celular y verla en la agenda (modo demo). Para regenerar el GIF: <code>just demo-gif</code>.</sub></p>
+
 ---
 
 ## Características principales

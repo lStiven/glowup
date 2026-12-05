@@ -46,6 +46,9 @@ just back-build
 
 # Limpiar artefactos de compilación (dist, target, .aws-sam)
 just clean
+
+# Regenerar el GIF demo del README (docs/media/demo-mi-agenda.gif) tras cambios de UI
+just demo-gif
 ```
 
 ---

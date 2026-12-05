@@ -5,11 +5,39 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+  workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  # Detecta qué partes cambiaron para no correr Rust/Node cuando solo cambian docs, imágenes o .md.
+  changes:
+    name: Detectar cambios de código
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      workflow: ${{ steps.filter.outputs.workflow }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          predicate-quantifier: every
+          filters: |
+            backend:
+              - 'backend/**'
+              - '!backend/**/*.md'
+            frontend:
+              - 'frontend/**'
+              - '!frontend/**/*.md'
+              - '!frontend/.env.example'
+            workflow:
+              - '.github/workflows/ci.yml'
+
+  # Siempre corre: también protege docs y scripts de secretos filtrados.
   security:
     name: Escaneo de secretos y reglas
     runs-on: ubuntu-latest
@@ -20,6 +48,8 @@ jobs:
 
   backend:
     name: Backend Rust (fmt, clippy, test)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.workflow == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -41,6 +71,8 @@ jobs:
 
   frontend:
     name: Frontend React + TypeScript
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.workflow == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     defaults:
       run:

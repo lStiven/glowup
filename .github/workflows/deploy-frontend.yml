@@ -3,8 +3,13 @@ name: Deploy · Frontend (Cloudflare Pages)
 on:
   push:
     branches: [main, master]
+    # Solo lo que termina en el sitio publicado: tests, .md y .env.example no requieren despliegue.
     paths:
       - 'frontend/**'
+      - '!frontend/**/*.test.ts'
+      - '!frontend/**/*.test.tsx'
+      - '!frontend/**/*.md'
+      - '!frontend/.env.example'
       - '.github/workflows/deploy-frontend.yml'
   workflow_dispatch:
 

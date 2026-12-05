@@ -2,10 +2,11 @@
 
 Guía paso a paso para que cada `git push` a `main` o `master` despliegue automáticamente solo la parte que cambió:
 
-- **Cambios en `frontend/**`** → ejecuta [.github/workflows/deploy-frontend.yml](../.github/workflows/deploy-frontend.yml): valida secretos/antipatrones, compila React + TypeScript, crea la Page si no existe y despliega en **Cloudflare Pages**.
-- **Cambios en `backend/**`** → ejecuta [.github/workflows/deploy-backend.yml](../.github/workflows/deploy-backend.yml): valida `cargo fmt`, `clippy`, `cargo test`, compila Lambda `arm64` con Zig + `cargo-lambda` y despliega en **AWS SAM**.
-- **Cambios en ambas carpetas** → despliega ambos en paralelo.
-- **Cambios solo en documentación** (ej. `README.md`, `docs/`) → no dispara ningún despliegue innecesario.
+- **Cambios en el código del frontend** (`frontend/**`, excepto `*.test.ts(x)`, `*.md` y `.env.example`) → ejecuta [.github/workflows/deploy-frontend.yml](../.github/workflows/deploy-frontend.yml): valida secretos/antipatrones, compila React + TypeScript, crea la Page si no existe y despliega en **Cloudflare Pages**.
+- **Cambios en el código o la infraestructura del backend** (`backend/src/**`, `Cargo.toml`, `Cargo.lock`, `template.yaml`) → ejecuta [.github/workflows/deploy-backend.yml](../.github/workflows/deploy-backend.yml): valida `cargo fmt`, `clippy`, `cargo test`, compila Lambda `arm64` con Zig + `cargo-lambda` y despliega en **AWS SAM**.
+- **Cambios en ambas partes** → despliega ambos en paralelo.
+- **Cambios que no son código desplegable** (`README.md`, `docs/`, GIF/imágenes de documentación, `AGENTS.md`, `scripts/`, `.devcontainer/`, solo tests) → **no despliega nada**.
+- **CI** ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) siempre corre el escaneo de secretos (es rápido y también protege la documentación), pero los jobs de Rust y de frontend solo corren si cambió código de esa parte (o el propio `ci.yml`). Los jobs omitidos cuentan como exitosos, así que no bloquean PRs aunque CI sea un check obligatorio.
 - Ambos workflows también pueden ejecutarse manualmente en cualquier momento desde **GitHub → Actions → Run workflow**.
 
 ---
