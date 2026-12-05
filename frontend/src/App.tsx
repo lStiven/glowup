@@ -3,6 +3,7 @@ import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import {
   CalendarDays,
   Plus,
+  Scissors,
   Search,
   Settings,
   Sparkles,
@@ -24,6 +25,7 @@ import { InstallGuideModal } from './components/InstallGuideModal';
 import { MonthView } from './components/MonthView';
 import { PinLockScreen } from './components/PinLockScreen';
 import { SegmentedControl } from './components/SegmentedControl';
+import { ServicesCatalog } from './components/ServicesCatalog';
 import { SettingsView } from './components/SettingsView';
 import { WeekView } from './components/WeekView';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -354,6 +356,16 @@ function AgendaShell() {
       );
     }
 
+    if (activeTab === 'services') {
+      return (
+        <ServicesCatalog
+          services={services}
+          onSave={handleSaveService}
+          onDelete={handleDeleteService}
+        />
+      );
+    }
+
     if (activeTab === 'income') {
       return (
         <IncomeView
@@ -370,9 +382,6 @@ function AgendaShell() {
           username={user.username}
           email={user.email}
           isDemoMode={isDemoMode}
-          services={services}
-          onSaveService={handleSaveService}
-          onDeleteService={handleDeleteService}
           onUpdateEmail={handleUpdateEmail}
           onOpenInstallGuide={() => setGuideOpen(true)}
           onLogout={handleLogout}
@@ -627,6 +636,7 @@ function AgendaShell() {
                 [
                   ['agenda', 'Agenda', CalendarDays],
                   ['clients', 'Clientes', Users],
+                  ['services', 'Servicios', Scissors],
                   ['income', 'Ingresos', Wallet],
                 ] as const
               ).map(([id, label, Icon]) => {
@@ -694,9 +704,11 @@ function AgendaShell() {
                   ? 'Agenda'
                   : activeTab === 'clients'
                     ? 'Clientes'
-                    : activeTab === 'income'
-                      ? 'Ingresos'
-                      : 'Configuración'}
+                    : activeTab === 'services'
+                      ? 'Servicios y precios'
+                      : activeTab === 'income'
+                        ? 'Ingresos'
+                        : 'Configuración'}
               </h2>
               {activeTab === 'agenda' && (
                 <button
@@ -794,7 +806,7 @@ function AgendaShell() {
         </div>
       )}
 
-      {/* Mobile Bottom Nav (3 tabs) */}
+      {/* Mobile Bottom Nav (4 tabs) */}
       <BottomNav
         activeTab={activeTab}
         onChangeTab={(tab) => {

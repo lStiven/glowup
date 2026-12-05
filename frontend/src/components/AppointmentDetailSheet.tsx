@@ -7,6 +7,7 @@ import {
   MessageCircle,
   Phone,
   Repeat,
+  Scissors,
   Trash2,
   X,
 } from 'lucide-react';
@@ -52,7 +53,7 @@ export function AppointmentDetailSheet({
     const isCompleted = appt.status === 'completed';
     const whatsappUrl = buildWhatsAppReminderUrl(appt);
     const telUrl = buildTelUrl(appt.clientPhone);
-    const serviceSummary = appt.services.filter(Boolean).join(', ');
+    const serviceNames = appt.services.map((s) => s.trim()).filter(Boolean);
     const priceLabel = formatPrice(appt.price);
 
     const handleToggleComplete = async () => {
@@ -102,11 +103,6 @@ export function AppointmentDetailSheet({
             <h2 className="font-display text-[24px] font-semibold leading-tight break-words">
               {appt.clientName}
             </h2>
-            {serviceSummary && (
-              <p className="text-[16px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                {serviceSummary}
-              </p>
-            )}
           </div>
 
           <button
@@ -119,6 +115,43 @@ export function AppointmentDetailSheet({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Services to perform */}
+        <section
+          aria-label="Servicios de la cita"
+          className="rounded-[16px] p-4 space-y-3"
+          style={{ backgroundColor: 'var(--accent-soft)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3
+              className="flex items-center gap-2 text-[15px] font-semibold"
+              style={{ color: 'var(--accent)' }}
+            >
+              <Scissors className="w-4 h-4" />
+              <span>{serviceNames.length === 1 ? 'Servicio' : 'Servicios'}</span>
+            </h3>
+            {priceLabel && (
+              <span className="text-[16px] font-bold tabular-nums">{priceLabel}</span>
+            )}
+          </div>
+          {serviceNames.length > 0 ? (
+            <ul className="flex flex-wrap gap-2">
+              {serviceNames.map((name, index) => (
+                <li
+                  key={`${name}-${index}`}
+                  className="px-3 py-1.5 rounded-full text-[15px] font-semibold"
+                  style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-primary)' }}
+                >
+                  {name}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[14px]" style={{ color: 'var(--text-secondary)' }}>
+              Sin servicios anotados. Toca «Editar / Mover» para agregarlos.
+            </p>
+          )}
+        </section>
 
         {/* Info card */}
         <div
@@ -154,12 +187,6 @@ export function AppointmentDetailSheet({
               ) : (
                 <span className="font-medium tabular-nums">{appt.clientPhone}</span>
               )}
-            </div>
-          )}
-          {priceLabel && (
-            <div className="flex items-center justify-between gap-2 text-[15px]">
-              <span style={{ color: 'var(--text-secondary)' }}>Precio</span>
-              <span className="font-bold tabular-nums">{priceLabel}</span>
             </div>
           )}
           {appt.notes && (
