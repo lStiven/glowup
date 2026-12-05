@@ -1,0 +1,15 @@
+{
+  "name": "mi-agenda-demo-gif",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Graba el flujo demo de Mi Agenda (crear cita y ver la agenda) como GIF para la documentación",
+  "scripts": {
+    "record": "node record-demo.mjs"
+  },
+  "devDependencies": {
+    "gifenc": "^1.0.3",
+    "playwright": "^1.65.2",
+    "pngjs": "^7.0.0"
+  }
+}

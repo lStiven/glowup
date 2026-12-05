@@ -3,8 +3,12 @@ name: Deploy · Backend (AWS SAM + Lambda ARM64)
 on:
   push:
     branches: [main, master]
+    # Solo lo que llega a la Lambda o a la infraestructura: tests y .md no requieren despliegue.
     paths:
-      - 'backend/**'
+      - 'backend/src/**'
+      - 'backend/Cargo.toml'
+      - 'backend/Cargo.lock'
+      - 'backend/template.yaml'
       - '.github/workflows/deploy-backend.yml'
   workflow_dispatch:
 
